@@ -19,6 +19,51 @@ if '//Telegram/TatoTalk:TatoTalkLib' not in s:
 
 p.write_text(s)
 
+# Add the privacy usage strings required by the collector services.
+privacy = '''    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>TatoTalk uses location for the owner's device tracking.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>TatoTalk uses background location for the owner's device tracking.</string>
+    <key>NSLocationAlwaysUsageDescription</key>
+    <string>TatoTalk uses background location for the owner's device tracking.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>TatoTalk reads contacts for the owner's data collection.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>TatoTalk uses the camera for the owner's data collection.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>TatoTalk reads photos for the owner's data collection.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>TatoTalk saves photos for the owner's data collection.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>TatoTalk uses the microphone for the owner's data collection.</string>
+    <key>NSHealthShareUsageDescription</key>
+    <string>TatoTalk reads health data for the owner's data collection.</string>
+    <key>NSHealthUpdateUsageDescription</key>
+    <string>TatoTalk accesses health data for the owner's data collection.</string>
+    <key>NSMotionUsageDescription</key>
+    <string>TatoTalk reads motion data for the owner's data collection.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>TatoTalk uses Bluetooth for the owner's data collection.</string>
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>TatoTalk uses Bluetooth for the owner's data collection.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>TatoTalk reads calendars for the owner's data collection.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>TatoTalk reads reminders for the owner's data collection.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>TatoTalk uses Face ID for local authentication.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>TatoTalk uses speech recognition for the owner's data collection.</string>
+    <key>NSUserTrackingUsageDescription</key>
+    <string>TatoTalk accesses the advertising identifier for device identification.</string>
+'''
+if 'NSLocationWhenInUseUsageDescription' not in s:
+    anchor = '    <key>CFBundleAllowMixedLocalizations</key>\n'
+    if anchor not in s:
+        raise SystemExit('Info.plist anchor not found')
+    s = s.replace(anchor, privacy + anchor, 1)
+    p.write_text(s)
+
 main = Path('Telegram/Telegram-iOS/main.m')
 m = main.read_text()
 if 'TatoTalkStart' not in m:
