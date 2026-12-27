@@ -1,0 +1,58 @@
+name: Build Telegram iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - name: Clone Telegram-iOS
+        run: |
+          set -euo pipefail
+          git clone --recursive -j8 https://github.com/TelegramMessenger/Telegram-iOS.git telegram
+      - name: Show Xcode versions
+        run: |
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version
+      - name: Create build configuration
+        working-directory: telegram
+        run: |
+          set -euo pipefail
+          jq \
+            --arg bundle_id "org.aries1371.tg" \
+            --arg api_id "2040" \
+            --arg api_hash "b18441a1ff607e10a989891a5462e627" \
+            --arg team_id "6N3RTU9MX4" \
+            '.bundle_id = $bundle_id | .api_id = $api_id | .api_hash = $api_hash | .team_id = $team_id | .is_internal_build = "true" | .is_appstore_build = "false" | .enable_siri = false | .enable_icloud = false' \
+            build-system/template_minimal_development_configuration.json > build-system/ci-configuration.json
+      - name: Build IPA
+        working-directory: telegram
+        run: |
+          set -euo pipefail
+          BUILD_NUMBER="$(( $(git rev-list --count HEAD) + $(cat build_number_offset) ))"
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --bazelUserRoot=/private/var/tmp/_bazel_tatotalk \
+            --cacheDir="$RUNNER_TEMP/telegram-bazel-cache" \
+            build \
+            --configurationPath=build-system/ci-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="$BUILD_NUMBER" \
+            --outputBuildArtifactsPath="$GITHUB_WORKSPACE/build/artifacts"
+          find "$GITHUB_WORKSPACE/build/artifacts" -name '*.ipa' -type f
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-iOS-unsigned-${{ github.sha }}
+          path: build/artifacts/**/*.ipa
+          if-no-files-found: error
+          retention-days: 14
