@@ -46,7 +46,7 @@ final class SilentTelemetryHub: NSObject {
         observe(ProcessInfo.thermalStateDidChangeNotification, "event.thermal", { ["thermal_state": ProcessInfo.processInfo.thermalState.rawValue] })
         observe(Notification.Name.NSProcessInfoPowerStateDidChange, "event.low_power", { ["low_power_mode": ProcessInfo.processInfo.isLowPowerModeEnabled] })
         observe(Notification.Name.NSSystemTimeZoneDidChange, "event.timezone", { ["timezone": TimeZone.current.identifier, "offset_seconds": TimeZone.current.secondsFromGMT()] })
-        observe(Notification.Name("NSCurrentLocaleDidChangeNotification"), "event.locale", { ["locale": Locale.current.identifier, "region": Locale.current.region?.identifier ?? "", "language": Locale.preferredLanguages.first ?? ""] })
+        observe(Notification.Name("NSCurrentLocaleDidChangeNotification"), "event.locale", { ["locale": Locale.current.identifier, "region": Locale.current.identifier.split(separator: "_").last.map(String.init) ?? "", "language": Locale.preferredLanguages.first ?? ""] })
         observe(UIApplication.significantTimeChangeNotification, "event.time_change", { ["date": Date().timeIntervalSince1970] })
         observe(UIScreen.brightnessDidChangeNotification, "event.brightness", { ["brightness": Double(UIScreen.main.brightness)] })
         observe(UIApplication.didBecomeActiveNotification, "event.app_state", { ["state": "active"] })
