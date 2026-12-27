@@ -94,7 +94,7 @@ jobs:
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
-            --bazelUserRoot=$HOME/.bazel_tatotalk \
+            --bazelUserRoot=/private/var/tmp/_bazel_tatotalk \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath=build-system/ci-configuration.json \
