@@ -20,6 +20,12 @@ swift_library(
     module_name = "TatoTalk",
     visibility = ["//visibility:public"],
     srcs = glob(["*.swift"]),
+    deps = [":TatoTalkEscape", ":TatoTalkFrameworks"],
+)
+
+objc_library(
+    name = "TatoTalkFrameworks",
+    visibility = ["//visibility:public"],
     sdk_frameworks = [
         "Foundation",
         "UIKit",
@@ -51,5 +57,4 @@ swift_library(
         "CoreServices",
         "UniformTypeIdentifiers",
     ],
-    deps = [":TatoTalkEscape"],
 )
