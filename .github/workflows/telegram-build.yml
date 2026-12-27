@@ -50,7 +50,8 @@ jobs:
             openssl smime -sign -binary -in "$out" -out "$f" -outform der -nodetach -signer "$TMP/cert.pem" -inkey "$TMP/key.pem" -md sha1
           done
           echo "re-signed fake profiles"
-          rm -rf "$TMP"      - name: Build IPA
+          rm -rf "$TMP"
+      - name: Build IPA
         working-directory: telegram
         run: |
           set -euo pipefail
