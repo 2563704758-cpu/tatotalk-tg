@@ -93,7 +93,6 @@ enum HealthTypes {
         .vo2Max, .appleExerciseTime, .appleStandTime,
         .walkingSpeed, .walkingStepLength, .walkingAsymmetryPercentage, .walkingDoubleSupportPercentage,
         .stairAscentSpeed, .stairDescentSpeed,
-        .runningSpeed, .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime,
         .headphoneAudioExposure, .environmentalAudioExposure
     ]
 
@@ -123,17 +122,15 @@ enum HealthTypes {
             return .count()
         case .appleExerciseTime, .appleStandTime:
             return .minute()
-        case .distanceWalkingRunning, .distanceCycling, .height, .walkingStepLength, .runningStrideLength:
+        case .distanceWalkingRunning, .distanceCycling, .height, .walkingStepLength:
             return .meter()
-        case .walkingSpeed, .runningSpeed, .stairAscentSpeed, .stairDescentSpeed:
+        case .walkingSpeed, .stairAscentSpeed, .stairDescentSpeed:
             return HKUnit.meter().unitDivided(by: .second())
         case .walkingDoubleSupportPercentage, .walkingAsymmetryPercentage:
             return .percent()
-        case .runningVerticalOscillation:
-            return .meterUnit(with: .centi)
         case .heartRate, .restingHeartRate, .respiratoryRate:
             return HKUnit.count().unitDivided(by: .minute())
-        case .heartRateVariabilitySDNN, .runningGroundContactTime:
+        case .heartRateVariabilitySDNN:
             return .secondUnit(with: .milli)
         case .activeEnergyBurned, .basalEnergyBurned, .dietaryEnergyConsumed:
             return .kilocalorie()
