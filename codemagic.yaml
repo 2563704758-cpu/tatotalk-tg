@@ -31,7 +31,10 @@ workflows:
           open(p, 'w').write(s)
           print('proof gates removed')
           PY
-      - name: Build IPA
+      - name: Install Metal toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -downloadComponent MetalToolchain      - name: Build IPA
         script: |
           set -euo pipefail
           cd telegram
