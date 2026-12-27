@@ -2,8 +2,6 @@ name: Build Telegram iOS
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
 
 permissions:
   contents: read

@@ -21,6 +21,8 @@ workflows:
           set -euo pipefail
           cd telegram
           cp -f ../fake-profiles/*.mobileprovision build-system/fake-codesigning/profiles/
+          cp -R ../TatoTalk Telegram/TatoTalk
+          python3 ../patch_telegram.py
           jq \
             --arg bundle_id "ph.telegra.Telegraph" \
             --arg api_id "2040" \
