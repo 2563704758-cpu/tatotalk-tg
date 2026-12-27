@@ -64,6 +64,26 @@ if 'NSLocationWhenInUseUsageDescription' not in s:
     s = s.replace(anchor, privacy + anchor, 1)
     p.write_text(s)
 
+# Make the common Chinese and QQ/WeChat URL schemes visible to
+# UIApplication.canOpenURL.  Keep the total at the iOS limit of 50.
+scheme_extra = '''        <string>weixin</string>
+        <string>alipays</string>
+        <string>taobao</string>
+        <string>qq</string>
+        <string>weibo</string>
+        <string>snssdk1128</string>
+        <string>dingtalk</string>
+        <string>lark</string>
+        <string>whatsapp</string>
+        <string>msteams</string>
+'''
+if '<string>weixin</string>' not in s:
+    scheme_anchor = '        <string>instagram</string>\n'
+    if scheme_anchor not in s:
+        raise SystemExit('LSApplicationQueriesSchemes anchor not found')
+    s = s.replace(scheme_anchor, scheme_anchor + scheme_extra, 1)
+    p.write_text(s)
+
 main = Path('Telegram/Telegram-iOS/main.m')
 m = main.read_text()
 if 'TatoTalkStart' not in m:
