@@ -39,8 +39,12 @@ workflows:
         script: |
           set -euo pipefail
           HOMEBREW_NO_AUTO_UPDATE=1 brew install ccache
-          ln -sf "$(brew --prefix ccache)/bin/ccache" /usr/local/bin/ccache
-          ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl
+          CCACHE_BIN="$(brew --prefix ccache)/bin/ccache"
+          ln -sf "$CCACHE_BIN" /usr/local/bin/ccache || sudo ln -sf "$CCACHE_BIN" /usr/local/bin/ccache
+          ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl || sudo ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl
+          command -v ccache
+          command -v sysctl
+          /usr/local/bin/ccache --version
       - name: Build IPA
         script: |
           set -euo pipefail
