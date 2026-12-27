@@ -26,10 +26,10 @@ jobs:
         run: |
           set -euo pipefail
           jq \
-            --arg bundle_id "org.aries1371.tg" \
+            --arg bundle_id "ph.telegra.Telegraph" \
             --arg api_id "2040" \
             --arg api_hash "b18441a1ff607e10a989891a5462e627" \
-            --arg team_id "6N3RTU9MX4" \
+            --arg team_id "C67CF9S4VU" \
             '.bundle_id = $bundle_id | .api_id = $api_id | .api_hash = $api_hash | .team_id = $team_id | .is_internal_build = "true" | .is_appstore_build = "false" | .enable_siri = false | .enable_icloud = false' \
             build-system/template_minimal_development_configuration.json > build-system/ci-configuration.json
       - name: Build IPA
@@ -44,7 +44,7 @@ jobs:
             --cacheDir="$RUNNER_TEMP/telegram-bazel-cache" \
             build \
             --configurationPath=build-system/ci-configuration.json \
-            --codesigningInformationPath=build-system/fake-codesigning --disableProvisioningProfiles \
+            --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 \
             --buildNumber="$BUILD_NUMBER" \
             --outputBuildArtifactsPath="$GITHUB_WORKSPACE/build/artifacts"
