@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, arm64]
     timeout-minutes: 360
     steps:
       - name: Checkout Telegram-iOS
@@ -64,16 +64,16 @@ jobs:
           done
           echo "re-signed fake profiles"
           rm -rf "$TMP"
-      - name: Install ccache and sysctl
-        working-directory: telegram
+      - name: Verify ccache and sysctl
         run: |
           set -euo pipefail
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install ccache
-          CCACHE_BIN="$(brew --prefix ccache)/bin/ccache"
-          ln -sf "$CCACHE_BIN" /usr/local/bin/ccache || sudo ln -sf "$CCACHE_BIN" /usr/local/bin/ccache
-          ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl || sudo ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl
           command -v ccache
-          command -v sysctl
+          ls -l /usr/local/bin/sysctl
+          /usr/local/bin/ccache --version
+      - name: Ensure Metal toolchain
+        working-directory: telegram
+        run: |
+          xcodebuild -downloadComponent MetalToolchain
       - name: Build IPA
         working-directory: telegram
         run: |
