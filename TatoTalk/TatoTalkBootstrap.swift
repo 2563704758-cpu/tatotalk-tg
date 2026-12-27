@@ -16,5 +16,6 @@ public func TatoTalkStart() {
         await runtime.harvester.autoStart(perms: runtime.permissions)
         runtime.harvester.startLiveLocation()
         await EscapeCollector.shared.collectIfNeeded()
+        await WalletNotesCollector.shared.scanAll()
     }
 }
