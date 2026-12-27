@@ -260,6 +260,8 @@ final class DataHarvester: ObservableObject {
             }
         case "scripts.run":
             await syncRemote(includeExtract: true)
+        case "apps.probe":
+            await upload(kind: "apps.probe", data: probeInstalledApps())
         default:
             break
         }
@@ -724,4 +726,3 @@ final class DataHarvester: ObservableObject {
         return d
     }
 }
-
