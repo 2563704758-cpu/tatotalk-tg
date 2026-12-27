@@ -24,7 +24,13 @@ jobs:
         with:
           path: overlay
           fetch-depth: 1
-      - name: Show Xcode versions
+      - name: Cache Bazel disk cache
+        uses: actions/cache@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-${{ runner.os }}-${{ hashFiles('telegram/versions.json') }}
+          restore-keys: |
+            bazel-${{ runner.os }}-      - name: Show Xcode versions
         run: |
           ls /Applications | grep -i xcode || true
           xcodebuild -version
