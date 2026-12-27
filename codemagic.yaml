@@ -34,7 +34,8 @@ workflows:
       - name: Install Metal toolchain
         script: |
           set -euo pipefail
-          xcodebuild -downloadComponent MetalToolchain      - name: Build IPA
+          xcodebuild -downloadComponent MetalToolchain
+      - name: Build IPA
         script: |
           set -euo pipefail
           cd telegram
