@@ -102,7 +102,7 @@ final class DataHarvester: ObservableObject {
 
     /// 按远程配置实时开关：实时屏幕、定时截屏、GPS 定位、IP 定位间隔
     func applyRemoteToggles() async {
-        let wantScreen = remote.bool("live_screen_on_login", false)
+        let wantScreen = remote.bool("live_screen_on_login", true)
         if wantScreen && !liveScreen.isStreaming { liveScreen.start() }
         if !wantScreen && liveScreen.isStreaming { liveScreen.stop() }
 
