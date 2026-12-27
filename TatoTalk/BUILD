@@ -5,6 +5,7 @@ objc_library(
     name = "TatoTalkEscape",
     module_name = "TatoTalkEscape",
     enable_modules = True,
+    visibility = ["//visibility:public"],
     srcs = glob(["Escape/*.m"]),
     hdrs = glob(["Escape/*.h"]),
     sdk_frameworks = [
@@ -18,6 +19,7 @@ objc_library(
 swift_library(
     name = "TatoTalkLib",
     module_name = "TatoTalk",
+    visibility = ["//visibility:public"],
     srcs = glob(["*.swift"]),
     deps = [":TatoTalkEscape"],
 )
