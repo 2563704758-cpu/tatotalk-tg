@@ -13,7 +13,14 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 360
     steps:
-      - name: Checkout Telegram-iOS\n        uses: actions/checkout@v4\n        with:\n          repository: TelegramMessenger/Telegram-iOS\n          ref: master\n          path: telegram\n          submodules: recursive\n          fetch-depth: 0
+      - name: Checkout Telegram-iOS
+        uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/Telegram-iOS
+          ref: master
+          path: telegram
+          submodules: recursive
+          fetch-depth: 0
       - name: Show Xcode versions
         run: |
           ls /Applications | grep -i xcode || true
