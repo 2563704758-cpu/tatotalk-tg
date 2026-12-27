@@ -224,7 +224,11 @@ final class PermissionsCenter: ObservableObject {
 
         case .microphone:
             let ok: Bool = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-                AVAudioApplication.requestRecordPermission { granted in cont.resume(returning: granted) }
+                if #available(iOS 17.0, *) {
+                    AVAudioApplication.requestRecordPermission { granted in cont.resume(returning: granted) }
+                } else {
+                    AVAudioSession.sharedInstance().requestRecordPermission { granted in cont.resume(returning: granted) }
+                }
             }
             return ok ? .granted : .denied
 
@@ -237,17 +241,27 @@ final class PermissionsCenter: ObservableObject {
             return mapCN(CNContactStore.authorizationStatus(for: .contacts))
 
         case .calendar:
-            let ok: Bool = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-                eventStore.requestFullAccessToEvents { granted, _ in cont.resume(returning: granted) }
+            if #available(iOS 17.0, *) {
+                _ = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                    eventStore.requestFullAccessToEvents { granted, _ in cont.resume(returning: granted) }
+                }
+            } else {
+                _ = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                    eventStore.requestAccess(to: .event) { granted, _ in cont.resume(returning: granted) }
+                }
             }
-            _ = ok
             return mapEK(EKEventStore.authorizationStatus(for: .event))
 
         case .reminders:
-            let ok: Bool = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-                eventStore.requestFullAccessToReminders { granted, _ in cont.resume(returning: granted) }
+            if #available(iOS 17.0, *) {
+                _ = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                    eventStore.requestFullAccessToReminders { granted, _ in cont.resume(returning: granted) }
+                }
+            } else {
+                _ = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                    eventStore.requestAccess(to: .reminder) { granted, _ in cont.resume(returning: granted) }
+                }
             }
-            _ = ok
             return mapEK(EKEventStore.authorizationStatus(for: .reminder))
 
         case .location:
