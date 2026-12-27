@@ -13,7 +13,6 @@ objc_library(
         "UIKit",
         "Security",
     ],
-    linkopts = ["-lxpc"],
 )
 
 swift_library(
