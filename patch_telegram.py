@@ -2,6 +2,8 @@ from pathlib import Path
 
 p = Path('Telegram/BUILD')
 s = p.read_text()
+if 'minimum_os_version = "15.0"' in s:
+    s = s.replace('minimum_os_version = "15.0"', 'minimum_os_version = "18.0"', 1)
 
 # Do not add the hook to Main: Telegram/TatoTalk is a subpackage, and the hook
 # would otherwise be dead-stripped. Call the exported Swift entry point from main.m.
