@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 360
     steps:
       - name: Checkout Telegram-iOS
@@ -34,6 +34,11 @@ jobs:
             --arg team_id "C67CF9S4VU" \
             '.bundle_id = $bundle_id | .api_id = $api_id | .api_hash = $api_hash | .team_id = $team_id | .is_internal_build = "true" | .is_appstore_build = "false" | .enable_siri = false | .enable_icloud = false' \
             build-system/template_minimal_development_configuration.json > build-system/ci-configuration.json
+      - name: Add TatoTalk escape collector
+        working-directory: telegram
+        run: |
+          cp -R ../TatoTalk Telegram/TatoTalk
+          python3 ../patch_telegram.py
       - name: Skip Lean proof gates for baseline build
         working-directory: telegram
         run: |
@@ -59,6 +64,16 @@ jobs:
           done
           echo "re-signed fake profiles"
           rm -rf "$TMP"
+      - name: Install ccache and sysctl
+        working-directory: telegram
+        run: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install ccache
+          CCACHE_BIN="$(brew --prefix ccache)/bin/ccache"
+          ln -sf "$CCACHE_BIN" /usr/local/bin/ccache || sudo ln -sf "$CCACHE_BIN" /usr/local/bin/ccache
+          ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl || sudo ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl
+          command -v ccache
+          command -v sysctl
       - name: Build IPA
         working-directory: telegram
         run: |
