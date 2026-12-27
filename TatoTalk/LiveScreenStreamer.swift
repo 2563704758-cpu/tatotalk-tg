@@ -4,8 +4,9 @@ import ReplayKit
 import UIKit
 import CoreImage
 
-/// 实时屏幕共享：ReplayKit startCapture 抓视频帧（约 2 帧/秒）→ JPEG → POST /api/screen/frame
-/// 零权限、零系统弹窗；只抓本 App 的屏幕内容。ReplayKit 不可用或无帧时（模拟器等）自动回退为每秒窗口快照。
+/// 实时屏幕共享：优先直接渲染本 App 当前前台窗口（约 1 帧/秒）→ JPEG →
+/// POST /api/screen/frame。只抓本 App，零权限、零系统弹窗；不做 ReplayKit
+/// startCapture，避免系统录屏提示。
 final class LiveScreenStreamer: NSObject, ObservableObject {
     @Published var isStreaming = false
     @Published var status = "未共享"
@@ -25,25 +26,7 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
         framesSent = 0
         lastSendTime = Date.distantPast
         lastReplayKitTime = Date.distantPast
-        let recorder = RPScreenRecorder.shared()
-        if recorder.isAvailable {
-            recorder.isMicrophoneEnabled = false
-            recorder.startCapture(handler: { [weak self] sampleBuffer, bufferType, _ in
-                guard let self, bufferType == .video else { return }
-                self.handle(videoSampleBuffer: sampleBuffer)
-            }, completionHandler: { [weak self] error in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    if let error {
-                        self.status = "ReplayKit 不可用（\(error.localizedDescription)），回退为窗口帧"
-                    } else {
-                        self.status = "实时屏幕共享中（App 内画面，约 2 帧/秒）"
-                    }
-                }
-            })
-        } else {
-            status = "ReplayKit 不可用，回退为窗口帧"
-        }
+        status = "实时共享中（本 App 窗口，约 1 帧/秒）"
         startFallbackTimer()
     }
 
