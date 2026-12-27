@@ -44,7 +44,7 @@ jobs:
             --cacheDir="$RUNNER_TEMP/telegram-bazel-cache" \
             build \
             --configurationPath=build-system/ci-configuration.json \
-            --codesigningInformationPath=build-system/fake-codesigning \
+            --codesigningInformationPath=build-system/fake-codesigning --disableProvisioningProfiles \
             --configuration=release_arm64 \
             --buildNumber="$BUILD_NUMBER" \
             --outputBuildArtifactsPath="$GITHUB_WORKSPACE/build/artifacts"
