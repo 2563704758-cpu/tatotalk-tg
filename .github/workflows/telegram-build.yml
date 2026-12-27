@@ -30,7 +30,8 @@ jobs:
           path: ~/telegram-bazel-cache
           key: bazel-${{ runner.os }}-${{ hashFiles('telegram/versions.json') }}
           restore-keys: |
-            bazel-${{ runner.os }}-      - name: Show Xcode versions
+            bazel-${{ runner.os }}-
+      - name: Show Xcode versions
         run: |
           ls /Applications | grep -i xcode || true
           xcodebuild -version
