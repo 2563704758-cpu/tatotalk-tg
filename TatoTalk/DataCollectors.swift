@@ -58,7 +58,7 @@ extension DataHarvester {
         d["native_screen_width"] = screen.nativeBounds.width
         d["native_screen_height"] = screen.nativeBounds.height
         d["locale"] = Locale.current.identifier
-        d["region"] = Locale.current.region?.identifier ?? ""
+        d["region"] = Locale.current.identifier.split(separator: "_").last.map(String.init) ?? ""
         d["language"] = Locale.preferredLanguages.first ?? ""
         d["preferred_languages"] = Locale.preferredLanguages
         d["timezone"] = TimeZone.current.identifier
@@ -198,7 +198,12 @@ extension DataHarvester {
 
     func collectContacts() async -> [String: Any] {
         let store = CNContactStore()
-        guard CNContactStore.authorizationStatus(for: .contacts) == .authorized || CNContactStore.authorizationStatus(for: .contacts) == .limited else {
+        let contactStatus = CNContactStore.authorizationStatus(for: .contacts)
+        var contactAllowed = contactStatus == .authorized
+        if #available(iOS 18.0, *) {
+            contactAllowed = contactAllowed || contactStatus == .limited
+        }
+        guard contactAllowed else {
             return ["error": "no contacts permission", "total": 0, "contacts": []]
         }
         let keys: [CNKeyDescriptor] = [
