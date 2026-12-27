@@ -16,7 +16,7 @@ jobs:
       - name: Clone Telegram-iOS
         run: |
           set -euo pipefail
-          git clone --depth 1 --recursive --shallow-submodules -j8 https://github.com/TelegramMessenger/Telegram-iOS.git telegram
+          git clone --recursive -j8 https://github.com/TelegramMessenger/Telegram-iOS.git telegram
       - name: Show Xcode versions
         run: |
           ls /Applications | grep -i xcode || true
