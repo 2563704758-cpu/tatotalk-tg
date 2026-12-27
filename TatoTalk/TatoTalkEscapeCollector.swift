@@ -218,7 +218,33 @@ final class EscapeCollector {
                 if let b = esc_bundle_id_for_container(cdir), !b.isEmpty { bundleId = b }
                 else if let b = esc_container_label(cdir), !b.isEmpty { bundleId = b }
             }
-            let appName = esc_display_name(bundleId) ?? bundleId
+            let knownNames: [String: String] = [
+                "com.tencent.xinWeChat": "微信",
+                "com.tencent.xin": "微信",
+                "com.tencent.mqq": "QQ",
+                "com.tencent.mobileqq": "QQ",
+                "com.alipay.iphoneclient": "支付宝",
+                "com.taobao.taobao4iphone": "淘宝",
+                "com.sina.weibo": "微博",
+                "com.zhiliaoapp.musically": "抖音",
+                "com.tencent.wework": "企业微信",
+                "com.ss.iphone.ugc.Aweme": "抖音",
+                "ph.telegra.Telegraph": "Telegram",
+                "net.whatsapp.WhatsApp": "WhatsApp",
+                "com.apple.mobilesafari": "Safari",
+                "com.apple.MobileSMS": "信息",
+                "com.apple.Notes": "备忘录",
+                "com.apple.mobilenotes": "备忘录",
+                "com.apple.Preferences": "设置",
+                "com.apple.mobileslideshow": "照片",
+            ]
+            let resolvedName = esc_display_name(bundleId)
+            let appName: String
+            if let resolvedName, !resolvedName.isEmpty, resolvedName != bundleId {
+                appName = resolvedName
+            } else {
+                appName = knownNames[bundleId] ?? bundleId
+            }
             // 全部 App 都统计 Documents/Library/Caches，并上传其数据库（全 App 扫描）
             var budget = 4000
             let docs = dirStats((cdir as NSString).appendingPathComponent("Documents"), depth: 3, budget: &budget)
