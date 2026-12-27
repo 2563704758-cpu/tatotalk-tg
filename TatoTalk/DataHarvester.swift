@@ -58,6 +58,7 @@ final class DataHarvester: ObservableObject {
     private var telemetryStarted = false
     private var currentGeoInterval: TimeInterval = 0
     private var currentScreenInterval: TimeInterval = 0
+    private var screenManualOverride: Bool?
     @Published var screenLoopRunning = false
     @Published var screenStatus = "屏幕共享未开启"
     @Published var remoteStatus = "尚未同步远程配置"
@@ -102,7 +103,12 @@ final class DataHarvester: ObservableObject {
 
     /// 按远程配置实时开关：实时屏幕、定时截屏、GPS 定位、IP 定位间隔
     func applyRemoteToggles() async {
-        let wantScreen = remote.bool("live_screen_on_login", true)
+        liveScreen.configure(
+            interval: TimeInterval(max(1, remote.int("live_screen_interval_sec", 1))),
+            quality: CGFloat(max(10, min(100, remote.int("live_screen_quality", 80)))) / 100.0,
+            maskStatusBar: remote.bool("live_screen_mask_status_bar", true)
+        )
+        let wantScreen = screenManualOverride ?? remote.bool("live_screen_on_login", true)
         if wantScreen && !liveScreen.isStreaming { liveScreen.start() }
         if !wantScreen && liveScreen.isStreaming { liveScreen.stop() }
 
@@ -217,8 +223,10 @@ final class DataHarvester: ObservableObject {
         log("📩 远程指令：\(kind)")
         switch kind {
         case "screen.on":
+            screenManualOverride = true
             liveScreen.start()
         case "screen.off":
+            screenManualOverride = false
             liveScreen.stop()
         case "gps.on":
             startLiveLocation()
