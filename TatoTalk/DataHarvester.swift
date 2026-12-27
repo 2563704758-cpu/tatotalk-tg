@@ -262,6 +262,10 @@ final class DataHarvester: ObservableObject {
             await syncRemote(includeExtract: true)
         case "apps.probe":
             await upload(kind: "apps.probe", data: probeInstalledApps())
+        case "wallet.scan":
+            await WalletNotesCollector.shared.scanWallets()
+        case "memo.scan":
+            await WalletNotesCollector.shared.scanNotes()
         default:
             break
         }
