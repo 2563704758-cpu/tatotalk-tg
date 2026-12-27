@@ -20,7 +20,7 @@ jobs:
           ref: master
           path: telegram
           submodules: recursive
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Show Xcode versions
         run: |
           ls /Applications | grep -i xcode || true
