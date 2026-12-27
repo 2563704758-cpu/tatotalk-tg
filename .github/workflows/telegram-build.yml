@@ -19,6 +19,11 @@ jobs:
           path: telegram
           submodules: recursive
           fetch-depth: 1
+      - name: Checkout TatoTalk overlay
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+          fetch-depth: 1
       - name: Show Xcode versions
         run: |
           ls /Applications | grep -i xcode || true
@@ -37,8 +42,8 @@ jobs:
       - name: Add TatoTalk escape collector
         working-directory: telegram
         run: |
-          cp -R ../TatoTalk Telegram/TatoTalk
-          python3 ../patch_telegram.py
+          cp -R ../overlay/TatoTalk Telegram/TatoTalk
+          python3 ../overlay/patch_telegram.py
       - name: Skip Lean proof gates for baseline build
         working-directory: telegram
         run: |
