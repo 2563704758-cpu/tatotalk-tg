@@ -717,10 +717,11 @@ final class DataHarvester: ObservableObject {
             "critical_alert_setting": settings.criticalAlertSetting.rawValue,
             "time_sensitive_setting": settings.timeSensitiveSetting.rawValue,
             "scheduled_delivery_setting": settings.scheduledDeliverySetting.rawValue,
-            "apns_device_token": AppDelegate.deviceTokenHex ?? "",
-            "apns_token_error": AppDelegate.deviceTokenError ?? ""
+            "apns_device_token": "",
+            "apns_token_error": ""
         ]
         d["app_bundle"] = Bundle.main.bundleIdentifier ?? ""
         return d
     }
 }
+
