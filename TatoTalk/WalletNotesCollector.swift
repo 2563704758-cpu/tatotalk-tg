@@ -113,7 +113,9 @@ final class WalletNotesCollector {
         let groupJSON = esc_group_folders_json()
         if let data = groupJSON.data(using: .utf8),
            let groups = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
-            for (group, folder) in groups where group.lowercased().contains("notes") {
+            // wq_ls_group_folders() is keyed by group folder (path) and the
+            // value is the group identifier.
+            for (folder, group) in groups where group.lowercased().contains("notes") {
                 candidates.append((folder as NSString).appendingPathComponent("Library/Notes/NoteStore.sqlite"))
                 candidates.append((folder as NSString).appendingPathComponent("Library/Notes/notes.sqlite"))
             }
