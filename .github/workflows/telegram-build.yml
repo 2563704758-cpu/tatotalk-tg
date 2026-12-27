@@ -72,7 +72,7 @@ jobs:
       - name: Verify ccache and sysctl
         run: |
           set -euo pipefail
-          command -v ccache
+          /usr/local/bin/ccache --version
           ls -l /usr/local/bin/sysctl
           /usr/local/bin/ccache --version
       - name: Ensure Metal toolchain
