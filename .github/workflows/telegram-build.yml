@@ -45,7 +45,8 @@ jobs:
           s = s.replace('gates = [\n        ":SyncCoreProofsCheck",\n        ":ModelProofsCheck",\n    ],', 'gates = [],')
           open(p, 'w').write(s)
           print('proof gates removed')
-          PY      - name: Re-sign fake provisioning profiles with future expiry
+          PY
+      - name: Re-sign fake provisioning profiles with future expiry
         working-directory: telegram
         run: |
           set -euo pipefail
