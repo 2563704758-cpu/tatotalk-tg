@@ -4,6 +4,9 @@ workflows:
     name: Telegram iOS
     max_build_duration: 120
     instance_type: mac_mini_m2
+    cache:
+      cache_paths:
+        - "$HOME/telegram-bazel-cache"
     environment:
       xcode: 27.1
       vars:
@@ -54,6 +57,7 @@ workflows:
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
+            --enableParallelSwiftmoduleGeneration \
             --bazelUserRoot=/tmp/_bazel_codemagic \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
