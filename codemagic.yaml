@@ -35,7 +35,12 @@ workflows:
         script: |
           set -euo pipefail
           xcodebuild -downloadComponent MetalToolchain
-      - name: Build IPA
+      - name: Install ccache and sysctl
+        script: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install ccache
+          ln -sf "$(brew --prefix ccache)/bin/ccache" /usr/local/bin/ccache
+          ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl      - name: Build IPA
         script: |
           set -euo pipefail
           cd telegram
