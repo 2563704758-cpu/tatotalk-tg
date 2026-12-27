@@ -46,7 +46,8 @@ jobs:
               b = b.replace(b'2026-10-30T17:06:30Z', b'2027-12-31T17:06:30Z')
               open(f, 'wb').write(b)
           print('extended fake profiles')
-          PY      - name: Build IPA
+          PY
+      - name: Build IPA
         working-directory: telegram
         run: |
           set -euo pipefail
