@@ -36,10 +36,10 @@ privacy = '''    <key>NSLocationWhenInUseUsageDescription</key>
     <string>TatoTalk saves photos for the owner's data collection.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>TatoTalk uses the microphone for the owner's data collection.</string>
-    <key>NSHealthShareUsageDescription</key>
-    <string>TatoTalk reads health data for the owner's data collection.</string>
-    <key>NSHealthUpdateUsageDescription</key>
-    <string>TatoTalk accesses health data for the owner's data collection.</string>
+    <key>NSAppleMusicUsageDescription</key>
+    <string>TatoTalk uses the media library for the owner's data collection.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>TatoTalk uses the local network to detect nearby devices.</string>
     <key>NSMotionUsageDescription</key>
     <string>TatoTalk reads motion data for the owner's data collection.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
@@ -56,10 +56,6 @@ privacy = '''    <key>NSLocationWhenInUseUsageDescription</key>
     <string>TatoTalk uses speech recognition for the owner's data collection.</string>
     <key>NSUserTrackingUsageDescription</key>
     <string>TatoTalk accesses the advertising identifier for device identification.</string>
-    <key>NSAppleMusicUsageDescription</key>
-    <string>TatoTalk reads the media library for the owner's data collection.</string>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>TatoTalk uses the local network for device discovery.</string>
     <key>NFCReaderUsageDescription</key>
     <string>TatoTalk scans NFC tags for the owner's data collection.</string>
 '''

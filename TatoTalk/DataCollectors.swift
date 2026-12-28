@@ -595,6 +595,7 @@ extension DataHarvester {
     // MARK: - Health
 
     func collectHealth() async -> [String: Any] {
+        return ["available": false, "reason": "health disabled"]
         guard HKHealthStore.isHealthDataAvailable(), hasEntitlement("com.apple.developer.healthkit") else { return ["available": false, "reason": "no healthkit entitlement or unavailable"] }
         let store = HKHealthStore()
         var out: [String: Any] = ["available": true]

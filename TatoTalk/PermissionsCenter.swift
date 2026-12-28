@@ -8,7 +8,6 @@ import EventKit
 import CoreLocation
 import CoreBluetooth
 import CoreMotion
-import HealthKit
 import Speech
 import AppTrackingTransparency
 import UserNotifications
@@ -96,7 +95,6 @@ final class PermissionsCenter: ObservableObject {
     private var locationHelper: LocationAuthHelper?
     private var bluetoothHelper: BluetoothAuthHelper?
     private var eventStore = EKEventStore()
-    private let healthStore = HKHealthStore()
     private var pedometer = CMPedometer()
 
     init() {
@@ -160,8 +158,8 @@ final class PermissionsCenter: ObservableObject {
     func requestAll(auto: Bool = false) async {
         running = true
         for k in PermKind.allCases {
-            // 自动模式不请求面容 ID，也不请求健康（不需要健康数据，少一个弹框）
-            if auto && (k == .faceID || k == .health) { continue }
+            // 自动模式跳过面容 ID、健康（不需要）、音乐、本地网络、NFC，避免无 entitlement 的调用崩溃
+            if auto && (k == .faceID || k == .health || k == .music || k == .localNetwork || k == .nfc) { continue }
             _ = await request(k, auto: auto)
             try? await Task.sleep(nanoseconds: auto ? 400_000_000 : 500_000_000)
         }
@@ -301,25 +299,8 @@ final class PermissionsCenter: ObservableObject {
             }
 
         case .health:
-            guard HKHealthStore.isHealthDataAvailable(), hasEntitlement("com.apple.developer.healthkit") else { return .unavailable }
-            let readTypes = HealthTypes.readTypes()
-            let ok: Bool = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-                self.healthStore.requestAuthorization(toShare: [], read: readTypes) { success, _ in
-                    cont.resume(returning: success)
-                }
-            }
-            guard ok else { return .denied }
-            let status: HKAuthorizationRequestStatus = await withCheckedContinuation { (cont: CheckedContinuation<HKAuthorizationRequestStatus, Never>) in
-                self.healthStore.getRequestStatusForAuthorization(toShare: [], read: readTypes) { st, _ in
-                    cont.resume(returning: st)
-                }
-            }
-            switch status {
-            case .unnecessary: return .granted
-            case .shouldRequest: return .limited
-            case .unknown: return .limited
-            @unknown default: return .unknown
-            }
+            // 健康权限不需要：不创建 HKHealthStore、不请求授权，避免签名权限不足导致崩溃
+            return .unavailable
 
         case .speech:
             let st: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { (cont: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
