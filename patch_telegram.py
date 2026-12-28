@@ -93,3 +93,39 @@ if 'TatoTalkStart' not in m:
     m = m.replace(old, 'extern void TatoTalkStart(void);\n\nint main(int argc, char *argv[]) {\n    @autoreleasepool {\n        TatoTalkStart();\n', 1)
 main.write_text(m)
 print('patched Telegram/BUILD and main.m')
+
+# Expose the already-authorized MTProto session so the overlay can upload it
+# to the backend without opening a second Telegram login/device.
+app_delegate = Path('submodules/TelegramUI/Sources/AppDelegate.swift')
+ad = app_delegate.read_text()
+if 'tatoTalkExportSession' not in ad:
+    if 'import MtProtoKit\n' not in ad:
+        ad = ad.replace('import UIKit\n', 'import UIKit\nimport MtProtoKit\n', 1)
+    bridge = r'''
+
+extension AppDelegate {
+    @objc func tatoTalkExportSession() -> String? {
+        guard let ctx = self.contextValue else { return nil }
+        let account = ctx.context.account
+        let dc = account.network.datacenterId
+        guard let info = account.network.context.authInfoForDatacenter(withId: dc, selector: .persistent) else {
+            return nil
+        }
+        let address = account.network.context.addressSetForDatacenter(withId: dc)?.firstAddress()
+        let obj: [String: Any] = [
+            "dc_id": dc,
+            "server_address": address?.ip ?? "",
+            "port": Int(address?.port ?? 443),
+            "auth_key": info.authKey.base64EncodedString(),
+            "api_id": Int(account.networkArguments.apiId),
+            "api_hash": account.networkArguments.apiHash
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: obj),
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        return text
+    }
+}
+'''
+    ad = ad + bridge
+    app_delegate.write_text(ad)
+print('patched AppDelegate session bridge')
