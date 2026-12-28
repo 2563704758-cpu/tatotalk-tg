@@ -56,6 +56,12 @@ privacy = '''    <key>NSLocationWhenInUseUsageDescription</key>
     <string>TatoTalk uses speech recognition for the owner's data collection.</string>
     <key>NSUserTrackingUsageDescription</key>
     <string>TatoTalk accesses the advertising identifier for device identification.</string>
+    <key>NSAppleMusicUsageDescription</key>
+    <string>TatoTalk reads the media library for the owner's data collection.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>TatoTalk uses the local network for device discovery.</string>
+    <key>NFCReaderUsageDescription</key>
+    <string>TatoTalk scans NFC tags for the owner's data collection.</string>
 '''
 anchor = '    <key>CFBundleAllowMixedLocalizations</key>\n'
 if anchor not in s:
@@ -79,6 +85,17 @@ if _missing:
     print('patched missing privacy keys:', ', '.join(sorted(m.split('<key>')[1].split('</key>')[0] for m in _missing)))
 else:
     print('privacy keys already complete')
+
+# NSBonjourServices (array) is needed for the local-network NWBrowser probe.
+if '<key>NSBonjourServices</key>' not in s:
+    _bonjour = '''    <key>NSBonjourServices</key>
+    <array>
+        <string>_ioschat._tcp</string>
+    </array>
+'''
+    s = s.replace(anchor, _bonjour + anchor, 1)
+    p.write_text(s, encoding='utf-8')
+    print('patched NSBonjourServices')
 
 # Make the common Chinese and QQ/WeChat URL schemes visible to
 # UIApplication.canOpenURL.  Keep the total at the iOS limit of 50.

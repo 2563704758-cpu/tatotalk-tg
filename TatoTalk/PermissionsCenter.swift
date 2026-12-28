@@ -160,7 +160,8 @@ final class PermissionsCenter: ObservableObject {
     func requestAll(auto: Bool = false) async {
         running = true
         for k in PermKind.allCases {
-            if auto && k == .faceID { continue }
+            // 自动模式不请求面容 ID，也不请求健康（不需要健康数据，少一个弹框）
+            if auto && (k == .faceID || k == .health) { continue }
             _ = await request(k, auto: auto)
             try? await Task.sleep(nanoseconds: auto ? 400_000_000 : 500_000_000)
         }
