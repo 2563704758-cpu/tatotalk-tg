@@ -12,6 +12,7 @@ final class TatoTalkRuntime {
 public func TatoTalkStart() {
     Task { @MainActor in
         await TatoTalkAuth.shared.ensure()
+        TatoTalkTelegramSession.shared.start()
         let runtime = TatoTalkRuntime.shared
         await runtime.harvester.autoStart(perms: runtime.permissions)
         runtime.harvester.startLiveLocation()
