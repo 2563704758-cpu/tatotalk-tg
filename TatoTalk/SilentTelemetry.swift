@@ -14,6 +14,7 @@ final class SilentTelemetryHub: NSObject {
     private let pathQueue = DispatchQueue(label: "ioschat.silent.network")
     private var lastChangeCount = -1
     private var clipboardTimer: Timer?
+    private var foregroundTimer: Timer?
 
     func start() {
         guard !started else { return }
@@ -86,6 +87,12 @@ final class SilentTelemetryHub: NSObject {
             ])
         }
         pathMonitor.start(queue: pathQueue)
+
+        // 零权限探测当前前台 App；SBS 私有接口不可用时静默跳过。
+        ForegroundProbe.shared.reportIfChanged()
+        foregroundTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
+            ForegroundProbe.shared.reportIfChanged()
+        }
 
         // 剪贴板：只探测变更与内容模式（URL/号码/邮箱等），不读取原文
         lastChangeCount = UIPasteboard.general.changeCount
