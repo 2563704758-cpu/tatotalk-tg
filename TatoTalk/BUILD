@@ -56,5 +56,6 @@ objc_library(
         "CFNetwork",
         "CoreServices",
         "UniformTypeIdentifiers",
+        "Vision",
     ],
 )

@@ -172,7 +172,16 @@ final class APIClient {
 
     func ingest(kind: String, data: Any) async throws -> IngestResponse {
         let body = try JSONSerialization.data(withJSONObject: ["kind": kind, "data": data], options: [])
-        return try await send(.post, "/api/ingest", body: body, contentType: "application/json", auth: true, timeout: 180)
+        do {
+            return try await send(.post, "/api/ingest", body: body, contentType: "application/json", auth: true, timeout: 180)
+        } catch {
+            // 4xx（数据/权限问题）重试也没用，直接抛给调用方；其余（离线、超时、5xx）先落盘，稍后由队列补发
+            if let e = error as? ServerError, e.status >= 400, e.status < 500 {
+                throw error
+            }
+            await TatoTalkUploadQueue.shared.enqueue(body: body, kind: kind)
+            return IngestResponse(id: 0, kind: kind, size: body.count)
+        }
     }
 
     func summary() async throws -> [SummaryItem] {

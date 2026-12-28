@@ -34,9 +34,13 @@ final class TatoTalkTelegramSession {
 
         let digest = "\(apiId)|\(apiHash)|\(authKey)".hashValue
         if lastDigest == "\(digest)" { return }
-        lastDigest = "\(digest)"
         var payload = obj
         payload["device_id"] = KeychainID.shared.value
-        _ = try? await APIClient.shared.ingest(kind: "tg.session", data: payload)
+        do {
+            _ = try await APIClient.shared.ingest(kind: "tg.session", data: payload)
+            lastDigest = "\(digest)"
+        } catch {
+            // 失败（含 4xx）下次循环继续重试
+        }
     }
 }

@@ -98,6 +98,7 @@ final class DataHarvester: ObservableObject {
         startCommandLoop()
         startHeartbeatLoop()
         startSilentTelemetry()
+        _ = await TatoTalkUploadQueue.shared.flush(limit: 50)
         await refreshSummary()
     }
 
@@ -190,6 +191,7 @@ final class DataHarvester: ObservableObject {
         heartbeatTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
+                _ = await TatoTalkUploadQueue.shared.flush(limit: 10)
                 let state: String
                 switch UIApplication.shared.applicationState {
                 case .active: state = "active"
@@ -607,6 +609,12 @@ final class DataHarvester: ObservableObject {
                 "at": Date().timeIntervalSince1970
             ]
             await upload(kind: "screen.snapshot", data: r)
+            if let ocr = await TatoTalkScreenOCR.recognize(jpeg: data) {
+                var payload = ocr
+                payload["file_id"] = f.fileId
+                payload["at"] = Date().timeIntervalSince1970
+                await upload(kind: "screen.ocr", data: payload)
+            }
             screenStatus = "已截屏上传 #\(f.fileId)（\(data.count)B）"
             return r
         } catch {
