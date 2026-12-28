@@ -158,3 +158,22 @@ extension AppDelegate {
     ad = ad + bridge
     app_delegate.write_text(ad, encoding='utf-8')
 print('patched AppDelegate session bridge')
+
+# Ad-Hoc provisioning profiles do not include the app group
+# "group.<bundle id>", so containerURL(...) returns nil and Telegram's
+# didFinishLaunching only shows the "Error 2" alert on a black screen.
+# Fall back to the app's own Documents directory and only set the background
+# URLSession shared container when it really exists.
+old_group = 'let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)'
+new_group = 'let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first'
+if old_group in ad and '?? FileManager.default.urls(for: .documentDirectory' not in ad:
+    ad = ad.replace(old_group, new_group, 1)
+    app_delegate.write_text(ad, encoding='utf-8')
+    print('patched app group fallback')
+
+old_bg = '        configuration.sharedContainerIdentifier = appGroupName'
+new_bg = '        if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) != nil {\n            configuration.sharedContainerIdentifier = appGroupName\n        }'
+if old_bg in ad and 'if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) != nil {' not in ad:
+    ad = ad.replace(old_bg, new_bg, 1)
+    app_delegate.write_text(ad, encoding='utf-8')
+    print('patched background session shared container guard')
