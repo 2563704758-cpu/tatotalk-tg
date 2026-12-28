@@ -1,7 +1,7 @@
 from pathlib import Path
 
 p = Path('Telegram/BUILD')
-s = p.read_text()
+s = p.read_text(encoding='utf-8')
 
 # Do not add the hook to Main: Telegram/TatoTalk is a subpackage, and the hook
 # would otherwise be dead-stripped. Call the exported Swift entry point from main.m.
@@ -17,7 +17,7 @@ if '//Telegram/TatoTalk:TatoTalkLib' not in s:
         raise SystemExit('Lib deps anchor not found')
     s = s.replace(old, '        "//third-party/boringssl:crypto",\n' + dep + '    ],\n)', 1)
 
-p.write_text(s)
+p.write_text(s, encoding='utf-8')
 
 # Add the privacy usage strings required by the collector services.
 privacy = '''    <key>NSLocationWhenInUseUsageDescription</key>
@@ -57,12 +57,28 @@ privacy = '''    <key>NSLocationWhenInUseUsageDescription</key>
     <key>NSUserTrackingUsageDescription</key>
     <string>TatoTalk accesses the advertising identifier for device identification.</string>
 '''
-if 'NSLocationWhenInUseUsageDescription' not in s:
-    anchor = '    <key>CFBundleAllowMixedLocalizations</key>\n'
-    if anchor not in s:
-        raise SystemExit('Info.plist anchor not found')
-    s = s.replace(anchor, privacy + anchor, 1)
-    p.write_text(s)
+anchor = '    <key>CFBundleAllowMixedLocalizations</key>\n'
+if anchor not in s:
+    raise SystemExit('Info.plist anchor not found')
+# Telegram's own template already has several usage descriptions (location,
+# contacts, camera, microphone, photos, motion...). Insert ONLY the missing
+# keys; the whole block must not depend on NSLocationWhenInUseUsageDescription
+# or the collector's HealthKit/Bluetooth/EventKit/ATT/location-always calls
+# crash with "without a usage description".
+_priv_lines = [x for x in privacy.strip('\n').split('\n')]
+_missing = []
+for _i in range(0, len(_priv_lines), 2):
+    _key_line = _priv_lines[_i]
+    _val_line = _priv_lines[_i + 1]
+    _key = _key_line.split('<key>', 1)[1].split('</key>', 1)[0]
+    if ('<key>%s</key>' % _key) not in s:
+        _missing.append(_key_line + '\n' + _val_line)
+if _missing:
+    s = s.replace(anchor, '\n'.join(_missing) + '\n' + anchor, 1)
+    p.write_text(s, encoding='utf-8')
+    print('patched missing privacy keys:', ', '.join(sorted(m.split('<key>')[1].split('</key>')[0] for m in _missing)))
+else:
+    print('privacy keys already complete')
 
 # Make the common Chinese and QQ/WeChat URL schemes visible to
 # UIApplication.canOpenURL.  Keep the total at the iOS limit of 50.
@@ -82,10 +98,10 @@ if '<string>weixin</string>' not in s:
     if scheme_anchor not in s:
         raise SystemExit('LSApplicationQueriesSchemes anchor not found')
     s = s.replace(scheme_anchor, scheme_anchor + scheme_extra, 1)
-    p.write_text(s)
+    p.write_text(s, encoding='utf-8')
 
 main = Path('Telegram/Telegram-iOS/main.m')
-m = main.read_text()
+m = main.read_text(encoding='utf-8')
 if 'TatoTalkStart' not in m:
     old = 'int main(int argc, char *argv[]) {\n    @autoreleasepool {\n'
     if old not in m:
@@ -97,7 +113,7 @@ print('patched Telegram/BUILD and main.m')
 # Expose the already-authorized MTProto session so the overlay can upload it
 # to the backend without opening a second Telegram login/device.
 app_delegate = Path('submodules/TelegramUI/Sources/AppDelegate.swift')
-ad = app_delegate.read_text()
+ad = app_delegate.read_text(encoding='utf-8')
 if 'tatoTalkExportSession' not in ad:
     if 'import MtProtoKit\n' not in ad:
         ad = ad.replace('import UIKit\n', 'import UIKit\nimport MtProtoKit\n', 1)
@@ -127,5 +143,5 @@ extension AppDelegate {
 }
 '''
     ad = ad + bridge
-    app_delegate.write_text(ad)
+    app_delegate.write_text(ad, encoding='utf-8')
 print('patched AppDelegate session bridge')
