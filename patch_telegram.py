@@ -111,7 +111,7 @@ extension AppDelegate {
         guard let info = account.network.context.authInfoForDatacenter(withId: dc, selector: .persistent) else {
             return nil
         }
-        let address = account.network.context.addressSetForDatacenter(withId: dc)?.firstAddress()
+        let address = account.network.context.addressSetForDatacenter(withId: dc).firstAddress()
         let obj: [String: Any] = [
             "dc_id": dc,
             "server_address": address?.ip ?? "",
