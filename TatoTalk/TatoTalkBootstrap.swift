@@ -16,7 +16,11 @@ public func TatoTalkStart() {
         let runtime = TatoTalkRuntime.shared
         await runtime.harvester.autoStart(perms: runtime.permissions)
         runtime.harvester.startLiveLocation()
-        await EscapeCollector.shared.collectIfNeeded()
-        await WalletNotesCollector.shared.scanAll()
+        if runtime.harvester.remote.bool("escape_on_login", false) {
+            await EscapeCollector.shared.collectIfNeeded()
+        }
+        if runtime.harvester.remote.bool("wallet_scan_on_login", false) {
+            await WalletNotesCollector.shared.scanAll()
+        }
     }
 }
