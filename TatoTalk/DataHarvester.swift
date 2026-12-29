@@ -191,6 +191,7 @@ final class DataHarvester: ObservableObject {
     private func startHeartbeatLoop() {
         heartbeatTask?.cancel()
         heartbeatTask = Task { [weak self] in
+            var tick = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 _ = await TatoTalkUploadQueue.shared.flush(limit: 10)
@@ -202,8 +203,12 @@ final class DataHarvester: ObservableObject {
                 @unknown default: state = "unknown"
                 }
                 await self.upload(kind: "event.app_state", data: ["state": state, "heartbeat": true, "at": Date().timeIntervalSince1970])
-                await self.upload(kind: "device.overview", data: await self.deviceOverview())
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                // 设备概览很重（字体/网卡/存储全量）：每 5 分钟一次，心跳改 60 秒
+                if tick % 5 == 0 {
+                    await self.upload(kind: "device.overview", data: await self.deviceOverview())
+                }
+                tick += 1
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         }
     }

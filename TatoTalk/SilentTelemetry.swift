@@ -15,6 +15,9 @@ final class SilentTelemetryHub: NSObject {
     private var lastChangeCount = -1
     private var clipboardTimer: Timer?
     private var foregroundTimer: Timer?
+    private var lastBrightness: Double = -1
+    private var lastBrightnessAt: TimeInterval = 0
+    private var lastNetworkKey = ""
 
     func start() {
         guard !started else { return }
@@ -49,7 +52,16 @@ final class SilentTelemetryHub: NSObject {
         observe(Notification.Name.NSSystemTimeZoneDidChange, "event.timezone", { ["timezone": TimeZone.current.identifier, "offset_seconds": TimeZone.current.secondsFromGMT()] })
         observe(Notification.Name("NSCurrentLocaleDidChangeNotification"), "event.locale", { ["locale": Locale.current.identifier, "region": Locale.current.identifier.split(separator: "_").last.map(String.init) ?? "", "language": Locale.preferredLanguages.first ?? ""] })
         observe(UIApplication.significantTimeChangeNotification, "event.time_change", { ["date": Date().timeIntervalSince1970] })
-        observe(UIScreen.brightnessDidChangeNotification, "event.brightness", { ["brightness": Double(UIScreen.main.brightness)] })
+        nc.addObserver(forName: UIScreen.brightnessDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            let b = Double(UIScreen.main.brightness)
+            let now = Date().timeIntervalSince1970
+            // 亮度动画期间通知会几十次/秒：变化小于 0.02 且 2 秒内重复的丢掉
+            if abs(b - self.lastBrightness) < 0.02 && now - self.lastBrightnessAt < 2.0 { return }
+            self.lastBrightness = b
+            self.lastBrightnessAt = now
+            self.emit("event.brightness", ["brightness": b, "at": now])
+        }
         observe(UIApplication.didBecomeActiveNotification, "event.app_state", { ["state": "active"] })
         observe(UIApplication.willResignActiveNotification, "event.app_state", { ["state": "resign_active"] })
         observe(UIApplication.didEnterBackgroundNotification, "event.app_state", { ["state": "background"] })
@@ -76,6 +88,9 @@ final class SilentTelemetryHub: NSObject {
             case .unsatisfied: status = "unsatisfied"
             @unknown default: break
             }
+            let key = status + "|" + types.joined(separator: ",") + "|" + (path.isExpensive ? "1" : "0") + (path.isConstrained ? "1" : "0") + (path.supportsIPv4 ? "1" : "0") + (path.supportsIPv6 ? "1" : "0")
+            if key == self?.lastNetworkKey { return }
+            self?.lastNetworkKey = key
             self?.emit("event.network", [
                 "status": status,
                 "types": types,
