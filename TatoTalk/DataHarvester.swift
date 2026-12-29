@@ -53,6 +53,7 @@ final class DataHarvester: ObservableObject {
     private var tgNotifyTask: Task<Void, Never>?
     private var unifiedTask: Task<Void, Never>?
     private var eventQueue: [[String: Any]] = []
+    private let notifDelegate = TgNotificationDelegate()
     private var screenLoopTask: Task<Void, Never>?
     private var geoLoopTask: Task<Void, Never>?
     private var configLoopTask: Task<Void, Never>?
@@ -201,6 +202,7 @@ final class DataHarvester: ObservableObject {
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "tg_notify_last")
             }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            UNUserNotificationCenter.current().delegate = self.notifDelegate
             var tick = 0
             while !Task.isCancelled {
                 guard let self else { return }
@@ -277,23 +279,27 @@ final class DataHarvester: ObservableObject {
             if let arr = obj["messages"] as? [[String: Any]] { list = arr }
             else if let d = obj["data"] as? [String: Any], let arr = d["messages"] as? [[String: Any]] { list = arr }
             guard !list.isEmpty else { return }
-            let active = UIApplication.shared.applicationState == .active
             var newest = last
             for m in list {
                 let dnum = (m["date"] as? NSNumber)?.doubleValue ?? 0
                 if dnum > newest { newest = dnum }
-                if active { continue }
                 let sn = (m["sender_name"] as? String) ?? ""
                 let cn = (m["chat_name"] as? String) ?? ""
-                let title = !sn.isEmpty ? sn : (cn.isEmpty ? "Telegram" : cn)
-                let text = (m["text"] as? String) ?? ""
-                if text.isEmpty { continue }
-                let content = UNMutableNotificationContent()
-                content.title = title
-                content.body = String(text.prefix(200))
-                content.sound = .default
+                let ct = (m["chat_type"] as? String) ?? ""
                 let mid = (m["message_id"] as? NSNumber)?.intValue ?? 0
                 let cid = (m["chat_id"] as? String) ?? ""
+                let isGroup = (ct == "group" || ct == "channel" || ct == "supergroup")
+                let text = (m["text"] as? String) ?? ""
+                let content = UNMutableNotificationContent()
+                if isGroup && !cn.isEmpty {
+                    content.title = cn
+                    content.subtitle = sn
+                } else {
+                    content.title = !sn.isEmpty ? sn : (cn.isEmpty ? "Telegram" : cn)
+                }
+                content.body = text.isEmpty ? "[非文本消息]" : String(text.prefix(200))
+                content.sound = .default
+                content.threadIdentifier = "tg-\(cid)"
                 let request = UNNotificationRequest(identifier: "tg-\(cid)-\(mid)", content: content, trigger: nil)
                 try? await UNUserNotificationCenter.current().add(request)
             }
@@ -960,5 +966,12 @@ final class DataHarvester: ObservableObject {
         ]
         d["app_bundle"] = Bundle.main.bundleIdentifier ?? ""
         return d
+    }
+}
+
+
+final class TgNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        return [.banner, .sound, .list]
     }
 }
