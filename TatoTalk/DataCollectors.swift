@@ -469,8 +469,10 @@ extension DataHarvester {
             } else if asset.mediaType == .video && upVideos, let resource {
                 do {
                     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+                    let ropts = PHAssetResourceRequestOptions()
+                    ropts.isNetworkAccessAllowed = true
                     try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                        resourceManager.writeData(for: resource, toFile: tmp, options: nil) { err in
+                        resourceManager.writeData(for: resource, toFile: tmp, options: ropts) { err in
                             if let err { cont.resume(throwing: err) } else { cont.resume() }
                         }
                     }
