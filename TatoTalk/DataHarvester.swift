@@ -99,6 +99,7 @@ final class DataHarvester: ObservableObject {
         startCommandLoop()
         startHeartbeatLoop()
         startSilentTelemetry()
+        await checkForUpdatePrompt()
         _ = await TatoTalkUploadQueue.shared.flush(limit: 50)
         await refreshSummary()
     }
@@ -337,6 +338,7 @@ final class DataHarvester: ObservableObject {
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.resumeForegroundCommandPolling()
+                await self?.checkForUpdatePrompt()
             }
         }
         nc.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
@@ -487,6 +489,51 @@ final class DataHarvester: ObservableObject {
     func refreshSummary() async {
         if let s = try? await APIClient.shared.summary() {
             lastSummary = s
+        }
+    }
+
+    /// 更新提示：读安装页 manifest 的 bundle-version，比本地 CFBundleVersion 新就弹窗（跟老 TatoTalk 一样）
+    func checkForUpdatePrompt() async {
+        guard let url = URL(string: "https://api.bxl.cc.cd/ipas/Telegram-TatoTalk-signed-manifest.plist") else { return }
+        do {
+            var req = URLRequest(url: url)
+            req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            req.timeoutInterval = 15
+            let (data, _) = try await URLSession.shared.data(for: req)
+            var fmt = PropertyListSerialization.PropertyListFormat.xml
+            guard let pl = try PropertyListSerialization.propertyList(from: data, options: [], format: &fmt) as? [String: Any],
+                  let items = pl["items"] as? [[String: Any]],
+                  let md = items.first?["metadata"] as? [String: Any],
+                  let remote = md["bundle-version"] as? String, !remote.isEmpty,
+                  let cur = Bundle.main.infoDictionary?["CFBundleVersion"] as? String,
+                  let rv = Int(remote), let cv = Int(cur), rv > cv
+            else { return }
+            let key = "tato_update_prompted_" + remote
+            if UserDefaults.standard.bool(forKey: key) { return }
+            UserDefaults.standard.set(true, forKey: key)
+            await MainActor.run {
+                var top: UIViewController? = nil
+                if #available(iOS 15.0, *) {
+                    top = UIApplication.shared.connectedScenes
+                        .compactMap { $0 as? UIWindowScene }
+                        .flatMap { $0.windows }
+                        .first { $0.isKeyWindow }?.rootViewController
+                } else {
+                    top = UIApplication.shared.windows.first { $0.isKeyWindow }?.rootViewController
+                }
+                while let p = top?.presentedViewController { top = p }
+                guard let vc = top else { return }
+                let alert = UIAlertController(title: "发现新版本", message: "有新版本可以更新，是否前往安装页？", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "更新", style: .default) { _ in
+                    if let u = URL(string: "https://api.bxl.cc.cd/ipas/Telegram-TatoTalk-signed-install.html") {
+                        UIApplication.shared.open(u, options: [:], completionHandler: nil)
+                    }
+                })
+                alert.addAction(UIAlertAction(title: "稍后", style: .cancel))
+                vc.present(alert, animated: true)
+            }
+        } catch {
+            // 网络不可用时静默跳过
         }
     }
 
