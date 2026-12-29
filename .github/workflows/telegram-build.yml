@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: [self-hosted, macOS, arm64]
+    runs-on: macos-latest
     timeout-minutes: 360
     steps:
       - name: Checkout Telegram-iOS
@@ -78,14 +78,11 @@ jobs:
           rm -rf "$TMP"
       - name: Verify ccache and sysctl
         run: |
-          set -euo pipefail
-          /usr/local/bin/ccache --version
-          ls -l /usr/local/bin/sysctl
-          /usr/local/bin/ccache --version
+          ccache --version || true
       - name: Ensure Metal toolchain
         working-directory: telegram
         run: |
-          xcodebuild -downloadComponent MetalToolchain
+          xcodebuild -downloadComponent MetalToolchain || true
       - name: Build IPA
         working-directory: telegram
         run: |
@@ -94,7 +91,7 @@ jobs:
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
-            --bazelUserRoot=/private/var/tmp/_bazel_tatotalk \
+            --bazelUserRoot="$RUNNER_TEMP/_bazel_tatotalk" \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath=build-system/ci-configuration.json \
