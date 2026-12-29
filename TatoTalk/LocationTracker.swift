@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreLocation
+import UIKit
 
 /// 实时定位：前台 + 后台持续定位，缓冲后每 15 秒批量上传到 /api/ingest（kind = location.live）
 final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -25,8 +26,26 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
         manager.pausesLocationUpdatesAutomatically = false
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = false
+        // 前台 10 米精度 / 后台 100 米 + 50 米阈值（轨迹够用，省电）
+        NotificationCenter.default.addObserver(self, selector: #selector(appStateChanged), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appStateChanged), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        applyAccuracyForState()
         if UserDefaults.standard.bool(forKey: "gps_tracking_enabled") {
             DispatchQueue.main.async { [weak self] in self?.start() }
+        }
+    }
+
+    @objc private func appStateChanged() {
+        applyAccuracyForState()
+    }
+
+    private func applyAccuracyForState() {
+        if UIApplication.shared.applicationState == .active {
+            manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            manager.distanceFilter = 25
+        } else {
+            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            manager.distanceFilter = 50
         }
     }
 

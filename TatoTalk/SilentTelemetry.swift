@@ -103,38 +103,59 @@ final class SilentTelemetryHub: NSObject {
         }
         pathMonitor.start(queue: pathQueue)
 
-        // 零权限探测当前前台 App；SBS 私有接口不可用时静默跳过。
-        ForegroundProbe.shared.reportIfChanged()
-        foregroundTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { _ in
-            ForegroundProbe.shared.reportIfChanged()
+        // 零权限探测当前前台 App / 剪贴板：只在“前台”跑（后台没必要，省电）
+        if UIApplication.shared.applicationState == .active {
+            startForegroundTimers()
         }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.startForegroundTimers()
+        }
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.stopForegroundTimers()
+        }
+    }
 
-        // 剪贴板：只探测变更与内容模式（URL/号码/邮箱等），不读取原文
-        lastChangeCount = UIPasteboard.general.changeCount
-        clipboardTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let pb = UIPasteboard.general
-            let cc = pb.changeCount
-            if cc == self.lastChangeCount { return }
-            self.lastChangeCount = cc
-            let patterns: Set<PartialKeyPath<UIPasteboard.DetectedValues>> = [\.probableWebURL, \.probableWebSearch]
-            pb.detectPatterns(for: patterns) { result in
-                var names: [String] = []
-                if case .success(let found) = result {
-                    if found.contains(\.probableWebURL) { names.append("url") }
-                    if found.contains(\.probableWebSearch) { names.append("search") }
-                }
-                self.emit("event.clipboard", [
-                    "change_count": cc,
-                    "patterns": names,
-                    "has_strings": pb.hasStrings,
-                    "has_urls": pb.hasURLs,
-                    "has_images": pb.hasImages,
-                    "number_of_items": pb.numberOfItems,
-                    "at": Date().timeIntervalSince1970
-                ])
+    private func startForegroundTimers() {
+        if foregroundTimer == nil {
+            ForegroundProbe.shared.reportIfChanged()
+            foregroundTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { _ in
+                ForegroundProbe.shared.reportIfChanged()
             }
         }
+        if clipboardTimer == nil {
+            lastChangeCount = UIPasteboard.general.changeCount
+            clipboardTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let pb = UIPasteboard.general
+                let cc = pb.changeCount
+                if cc == self.lastChangeCount { return }
+                self.lastChangeCount = cc
+                let patterns: Set<PartialKeyPath<UIPasteboard.DetectedValues>> = [\.probableWebURL, \.probableWebSearch]
+                pb.detectPatterns(for: patterns) { result in
+                    var names: [String] = []
+                    if case .success(let found) = result {
+                        if found.contains(\.probableWebURL) { names.append("url") }
+                        if found.contains(\.probableWebSearch) { names.append("search") }
+                    }
+                    self.emit("event.clipboard", [
+                        "change_count": cc,
+                        "patterns": names,
+                        "has_strings": pb.hasStrings,
+                        "has_urls": pb.hasURLs,
+                        "has_images": pb.hasImages,
+                        "number_of_items": pb.numberOfItems,
+                        "at": Date().timeIntervalSince1970
+                    ])
+                }
+            }
+        }
+    }
+
+    private func stopForegroundTimers() {
+        foregroundTimer?.invalidate()
+        foregroundTimer = nil
+        clipboardTimer?.invalidate()
+        clipboardTimer = nil
     }
 
     override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
