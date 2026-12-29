@@ -202,7 +202,7 @@ final class DataHarvester: ObservableObject {
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "tg_notify_last")
             }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-            UNUserNotificationCenter.current().delegate = self.notifDelegate
+            UNUserNotificationCenter.current().delegate = self?.notifDelegate
             var tick = 0
             while !Task.isCancelled {
                 guard let self else { return }
