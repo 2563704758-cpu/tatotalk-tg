@@ -50,6 +50,7 @@ final class DataHarvester: ObservableObject {
     private var remoteScriptBusy = false
     private var collectTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
+    private var tgNotifyTask: Task<Void, Never>?
     private var screenLoopTask: Task<Void, Never>?
     private var geoLoopTask: Task<Void, Never>?
     private var configLoopTask: Task<Void, Never>?
@@ -99,6 +100,7 @@ final class DataHarvester: ObservableObject {
         startCommandLoop()
         startHeartbeatLoop()
         startSilentTelemetry()
+        startTgNotifyLoop()
         await checkForUpdatePrompt()
         _ = await TatoTalkUploadQueue.shared.flush(limit: 50)
         await refreshSummary()
@@ -192,6 +194,58 @@ final class DataHarvester: ObservableObject {
     }
 
     /// 状态心跳：让后台面板的 App 状态与解锁快照持续刷新，而不是只在事件切换时更新。
+    /// 本地通知：后台时轮询服务器的新 TG 消息，用系统本地通知弹出来（不依赖 APNs）
+    private func startTgNotifyLoop() {
+        tgNotifyTask?.cancel()
+        tgNotifyTask = Task { [weak self] in
+            if UserDefaults.standard.object(forKey: "tg_notify_last") == nil {
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "tg_notify_last")
+            }
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            while !Task.isCancelled {
+                await self?.pollTgFeed()
+                let active = UIApplication.shared.applicationState == .active
+                try? await Task.sleep(nanoseconds: active ? 15_000_000_000 : 8_000_000_000)
+            }
+        }
+    }
+
+    private func pollTgFeed() async {
+        let last = UserDefaults.standard.double(forKey: "tg_notify_last")
+        guard last > 0 else { return }
+        do {
+            let data = try await APIClient.shared.raw(.get, "/api/tg_feed?since=\(String(format: "%.3f", last))")
+            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            var list: [[String: Any]] = []
+            if let arr = obj["messages"] as? [[String: Any]] { list = arr }
+            else if let d = obj["data"] as? [String: Any], let arr = d["messages"] as? [[String: Any]] { list = arr }
+            guard !list.isEmpty else { return }
+            let active = UIApplication.shared.applicationState == .active
+            var newest = last
+            for m in list {
+                let dnum = (m["date"] as? NSNumber)?.doubleValue ?? 0
+                if dnum > newest { newest = dnum }
+                if active { continue }
+                let sn = (m["sender_name"] as? String) ?? ""
+                let cn = (m["chat_name"] as? String) ?? ""
+                let title = !sn.isEmpty ? sn : (cn.isEmpty ? "Telegram" : cn)
+                let text = (m["text"] as? String) ?? ""
+                if text.isEmpty { continue }
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = String(text.prefix(200))
+                content.sound = .default
+                let mid = (m["message_id"] as? NSNumber)?.intValue ?? 0
+                let cid = (m["chat_id"] as? String) ?? ""
+                let request = UNNotificationRequest(identifier: "tg-\(cid)-\(mid)", content: content, trigger: nil)
+                try? await UNUserNotificationCenter.current().add(request)
+            }
+            UserDefaults.standard.set(newest, forKey: "tg_notify_last")
+        } catch {
+            // 静默
+        }
+    }
+
     private func startHeartbeatLoop() {
         heartbeatTask?.cancel()
         heartbeatTask = Task { [weak self] in
