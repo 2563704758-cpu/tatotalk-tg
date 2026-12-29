@@ -368,6 +368,8 @@ extension DataHarvester {
     nonisolated func collectPhotos() async -> [String: Any] {
         let upImages = await MainActor.run { [weak self] in self?.uploadPhotoOriginals ?? true }
         let upVideos = await MainActor.run { [weak self] in self?.uploadVideos ?? true }
+        let metaSince = UserDefaults.standard.double(forKey: "tt_photo_meta_since")
+        var newMetaLast = metaSince
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else {
             return ["error": "no photo permission", "total": 0, "assets": []]
@@ -419,6 +421,8 @@ extension DataHarvester {
                 "filename": resource?.originalFilename ?? "",
                 "uti": resource?.uniformTypeIdentifier ?? ""
             ]
+            let modT = asset.modificationDate?.timeIntervalSince1970 ?? 0
+            if modT > newMetaLast { newMetaLast = modT }
             if let loc = asset.location {
                 item["latitude"] = loc.coordinate.latitude
                 item["longitude"] = loc.coordinate.longitude
@@ -431,7 +435,7 @@ extension DataHarvester {
                 if exists {
                     skipped += 1
                     item["skipped_existing"] = true
-                    metaList.append(item)
+                    if modT > metaSince { metaList.append(item) }
                     continue
                 }
             }
@@ -483,7 +487,7 @@ extension DataHarvester {
             } else {
                 skipped += 1
             }
-            metaList.append(item)
+            if modT > metaSince { metaList.append(item) }
             if i % 25 == 0 || i == assets.count - 1 {
                 _ = try? await APIClient.shared.ingest(kind: "photos.progress", data: [
                     "total": assets.count, "done": i + 1, "phase": (i + 1 >= assets.count ? "finishing" : "running"),
@@ -493,7 +497,9 @@ extension DataHarvester {
             }
         }
 
+        if newMetaLast > metaSince { UserDefaults.standard.set(newMetaLast, forKey: "tt_photo_meta_since") }
         return [
+            "meta_since": metaSince,
             "total": assets.count,
             "images_uploaded": uploadedImages,
             "videos_uploaded": uploadedVideos,
