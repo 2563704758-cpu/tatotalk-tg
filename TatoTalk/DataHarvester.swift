@@ -213,7 +213,10 @@ final class DataHarvester: ObservableObject {
                   let cmds = obj["commands"] as? [[String: Any]] else { return }
             for c in cmds {
                 if let kind = c["kind"] as? String {
-                    await executeCommand(kind)
+                    // 长命令（采集/脚本）放到独立 Task，不阻塞命令轮询取新命令
+                    Task { @MainActor [weak self] in
+                        await self?.executeCommand(kind)
+                    }
                 }
             }
         } catch {
@@ -293,6 +296,12 @@ final class DataHarvester: ObservableObject {
         guard !telemetryStarted else { return }
         telemetryStarted = true
         let nc = NotificationCenter.default
+        // 回到前台时重启命令轮询（后台期间轮询可能被系统挂起）
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.resumeForegroundCommandPolling()
+            }
+        }
         nc.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
             let at = Date().timeIntervalSince1970
             Task { @MainActor in
