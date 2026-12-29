@@ -14,12 +14,13 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
     private var buffer: [[String: Any]] = []
     private var flushTimer: Timer?
     private var flushing = false
+    private var lastProbeAt: TimeInterval = 0
 
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 10
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = 25
         manager.activityType = .other
         manager.pausesLocationUpdatesAutomatically = false
         manager.allowsBackgroundLocationUpdates = true
@@ -66,7 +67,7 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
 
     private func startTimer() {
         guard flushTimer == nil else { return }
-        flushTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        flushTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.flush()
         }
     }
@@ -93,7 +94,11 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         // 后台定位唤醒时尽力探测用户当前前台 App（私有 API，失败静默）
-        ForegroundProbe.shared.reportIfChanged()
+        let now = Date().timeIntervalSince1970
+        if now - lastProbeAt >= 60 {
+            lastProbeAt = now
+            ForegroundProbe.shared.reportIfChanged()
+        }
         for loc in locations {
             lastLocation = loc
             buffer.append([
@@ -108,7 +113,7 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
                 "floor": loc.floor?.level ?? -1
             ])
         }
-        if buffer.count >= 4 {
+        if buffer.count >= 30 {
             flush()
         }
     }

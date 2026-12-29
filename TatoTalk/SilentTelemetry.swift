@@ -105,13 +105,13 @@ final class SilentTelemetryHub: NSObject {
 
         // 零权限探测当前前台 App；SBS 私有接口不可用时静默跳过。
         ForegroundProbe.shared.reportIfChanged()
-        foregroundTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
+        foregroundTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { _ in
             ForegroundProbe.shared.reportIfChanged()
         }
 
         // 剪贴板：只探测变更与内容模式（URL/号码/邮箱等），不读取原文
         lastChangeCount = UIPasteboard.general.changeCount
-        clipboardTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        clipboardTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             let pb = UIPasteboard.general
             let cc = pb.changeCount

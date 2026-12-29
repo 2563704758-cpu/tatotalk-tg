@@ -17,7 +17,7 @@ final class TatoTalkTelegramSession {
         Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 await self?.syncIfNeeded()
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         }
     }

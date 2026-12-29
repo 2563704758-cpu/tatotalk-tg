@@ -144,7 +144,9 @@ final class DataHarvester: ObservableObject {
         configLoopTask?.cancel()
         configLoopTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                // 配置变化很少：前台 15 秒、后台 60 秒拉一次
+                let active = UIApplication.shared.applicationState == .active
+                try? await Task.sleep(nanoseconds: active ? 15_000_000_000 : 60_000_000_000)
                 if Task.isCancelled { break }
                 guard let self else { break }
                 let changed = await self.remote.refresh()
@@ -177,7 +179,9 @@ final class DataHarvester: ObservableObject {
         commandLoopTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.pollCommands()
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                // 前台 4 秒取一次命令；后台放宽到 20 秒，省电
+                let active = UIApplication.shared.applicationState == .active
+                try? await Task.sleep(nanoseconds: active ? 4_000_000_000 : 20_000_000_000)
             }
         }
     }
