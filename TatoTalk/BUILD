@@ -1,6 +1,12 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
+filegroup(
+    name = "TerminusTemplates",
+    srcs = glob(["Terminus/resources/*.hwx"]),
+    visibility = ["//visibility:public"],
+)
+
 objc_library(
     name = "TatoTalkEscape",
     module_name = "TatoTalkEscape",

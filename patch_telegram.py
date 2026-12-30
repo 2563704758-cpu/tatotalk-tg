@@ -180,17 +180,14 @@ if old_bg in ad and 'if FileManager.default.containerURL(forSecurityApplicationG
 
 
 # TatoTalk Terminus: include .hwx templates in the app bundle.
+# NOTE: the filegroup lives in //Telegram/TatoTalk (a subpackage), because
+# Telegram/BUILD cannot glob across the TatoTalk package boundary.
 bu = Path('Telegram/BUILD')
 s = bu.read_text(encoding='utf-8')
-if 'name = "TatoTalkTemplates"' not in s:
-    fg_anchor = 'filegroup(\n    name = "LaunchScreen",'
-    if fg_anchor not in s:
-        raise SystemExit('TatoTalkTemplates filegroup anchor not found')
-    s = s.replace(fg_anchor, 'filegroup(\n    name = "TatoTalkTemplates",\n    srcs = glob(["TatoTalk/Terminus/resources/*.hwx"]),\n)\n\n' + fg_anchor, 1)
-if '":TatoTalkTemplates",' not in s:
+if '"//Telegram/TatoTalk:TerminusTemplates",' not in s:
     res_anchor = '        #":DefaultAppIcon",\n'
     if res_anchor not in s:
-        raise SystemExit('TatoTalkTemplates resources anchor not found')
-    s = s.replace(res_anchor, res_anchor + '        ":TatoTalkTemplates",\n', 1)
+        raise SystemExit('TerminusTemplates resources anchor not found')
+    s = s.replace(res_anchor, res_anchor + '        "//Telegram/TatoTalk:TerminusTemplates",\n', 1)
 bu.write_text(s, encoding='utf-8')
-print('patched TatoTalkTemplates resources')
+print('patched TerminusTemplates resources')
