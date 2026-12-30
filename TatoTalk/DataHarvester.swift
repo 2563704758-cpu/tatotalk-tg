@@ -208,18 +208,17 @@ final class DataHarvester: ObservableObject {
             }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             UNUserNotificationCenter.current().delegate = self?.notifDelegate
-            var quietTicks = 0
-            var elapsed = 0.0
-            var lastFlush = 0.0
-            var lastHeartbeat = -999.0
-            var lastOverview = -999.0
+            var lastFlush = Date().timeIntervalSince1970
+            var lastHeartbeat = 0.0
+            var lastOverview = 0.0
             while !Task.isCancelled {
                 guard let self else { return }
                 let low = ProcessInfo.processInfo.isLowPowerModeEnabled
                 let mult = low ? 2 : 1
+                let waitSec = low ? 10 : 20
 
-                // 一次 /api/poll 同时拿：TG 新消息 + 待执行命令 + 配置/脚本
-                let res = await self.pollServer()
+                // 长轮询：有新消息/新命令立刻返回（秒级通知）；没有就挂起最多 waitSec 秒
+                let res = await self.pollServer(waitSec: waitSec)
                 if let r = res {
                     if r.configChanged { await self.applyRemoteToggles() }
                     for c in r.commands {
@@ -230,28 +229,25 @@ final class DataHarvester: ObservableObject {
                             }
                         }
                     }
-                    if !r.messages.isEmpty {
-                        await self.handleTgMessages(r.messages)
-                        quietTicks = 0
-                    } else {
-                        quietTicks += 1
-                    }
+                    if !r.messages.isEmpty { await self.handleTgMessages(r.messages) }
                 }
+
+                let now = Date().timeIntervalSince1970
 
                 // 主线程卡顿自检（黑屏诊断）
                 let gaps = MainThreadWatchdog.shared.drainGaps()
                 if !gaps.isEmpty {
-                    await self.upload(kind: "diag.mainhang", data: ["gaps": gaps, "at": Date().timeIntervalSince1970])
+                    await self.upload(kind: "diag.mainhang", data: ["gaps": gaps, "at": now])
                 }
 
                 // 事件批量上传（>=30 秒或攒够 60 条）
-                if !self.eventQueue.isEmpty && (elapsed - lastFlush >= 30.0 * Double(mult) || self.eventQueue.count >= 60) {
+                if !self.eventQueue.isEmpty && (now - lastFlush >= 30.0 * Double(mult) || self.eventQueue.count >= 60) {
                     await self.flushEventBatch()
-                    lastFlush = elapsed
+                    lastFlush = now
                 }
 
                 // 心跳 60 秒（app_state 入队）、device.overview 5 分钟
-                if elapsed - lastHeartbeat >= 60.0 * Double(mult) {
+                if now - lastHeartbeat >= 60.0 * Double(mult) {
                     _ = await TatoTalkUploadQueue.shared.flush(limit: 10)
                     let state: String
                     switch UIApplication.shared.applicationState {
@@ -260,30 +256,24 @@ final class DataHarvester: ObservableObject {
                     case .background: state = "background"
                     @unknown default: state = "unknown"
                     }
-                    await self.upload(kind: "event.app_state", data: ["state": state, "heartbeat": true, "at": Date().timeIntervalSince1970])
-                    lastHeartbeat = elapsed
+                    await self.upload(kind: "event.app_state", data: ["state": state, "heartbeat": true, "at": now])
+                    lastHeartbeat = now
                 }
-                if elapsed - lastOverview >= 300.0 * Double(mult) {
+                if now - lastOverview >= 300.0 * Double(mult) {
                     await self.upload(kind: "device.overview", data: await self.deviceOverview())
-                    lastOverview = elapsed
+                    lastOverview = now
                 }
 
-                // 无新消息自适应退避：5s → 15s → 30s（低电量再 ×2）
-                var interval = 5.0
-                if quietTicks >= 6 { interval = 30.0 }
-                else if quietTicks >= 3 { interval = 15.0 }
-                interval *= Double(mult)
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                elapsed += interval
+                try? await Task.sleep(nanoseconds: 300_000_000)
             }
         }
     }
 
-    /// 统一轮询 /api/poll?since=：config + scripts + commands + TG 消息
-    private func pollServer() async -> (configChanged: Bool, commands: [[String: Any]], messages: [[String: Any]])? {
+    /// 长轮询 /api/poll?since=&wait=：config + scripts + commands + TG 消息
+    private func pollServer(waitSec: Int = 0) async -> (configChanged: Bool, commands: [[String: Any]], messages: [[String: Any]])? {
         let last = UserDefaults.standard.double(forKey: "tg_notify_last")
         do {
-            let data = try await APIClient.shared.raw(.get, "/api/poll?since=\(String(format: "%.3f", last))")
+            let data = try await APIClient.shared.raw(.get, "/api/poll?since=\(String(format: "%.3f", last))&wait=\(waitSec)", timeout: Double(waitSec) + 30)
             guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
             var changed = false
             if let cfg = obj["config"] as? [String: Any] {
