@@ -444,6 +444,15 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     for (NSString *name in names) {
         NSString *path = [NSBundle.mainBundle pathForResource:name ofType:nil];
         if (path.length) return path;
+        // TatoTalk: Bazel may place resources in subdirectories; scan the bundle.
+        NSDirectoryEnumerator<NSString *> *en =
+            [[NSFileManager defaultManager] enumeratorAtPath:NSBundle.mainBundle.bundlePath];
+        for (NSString *rel in en) {
+            if ([[rel lastPathComponent] isEqualToString:name]) {
+                return [NSBundle.mainBundle.bundlePath
+                    stringByAppendingPathComponent:rel];
+            }
+        }
     }
     return nil;
 }

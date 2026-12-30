@@ -3,7 +3,7 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 
 filegroup(
     name = "TerminusTemplates",
-    srcs = glob(["Terminus/resources/*.hwx"]),
+    srcs = glob(["Terminus/resources/*"]),
     visibility = ["//visibility:public"],
 )
 
