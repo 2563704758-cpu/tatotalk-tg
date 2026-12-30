@@ -30,16 +30,19 @@ objc_library(
         "Terminus/kaslr/*.c",
         "Terminus/krw/*.m",
         "Terminus/third_party_libgrabkernel2/src/*.m",
+        "Terminus/third_party_partial/src/*.m",
     ]),
     hdrs = glob([
         "Terminus/kaslr/*.h",
         "Terminus/krw/*.h",
         "Terminus/third_party_libgrabkernel2/include/*.h",
+        "Terminus/third_party_partial/include/*.h",
     ]),
     includes = [
         "Terminus/kaslr",
         "Terminus/krw",
         "Terminus/third_party_libgrabkernel2/include",
+        "Terminus/third_party_partial/include",
     ],
     sdk_frameworks = [
         "Foundation",
