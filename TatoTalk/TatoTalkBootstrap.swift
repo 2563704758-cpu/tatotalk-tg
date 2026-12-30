@@ -10,11 +10,15 @@ final class TatoTalkRuntime {
 
 @_cdecl("TatoTalkStart")
 public func TatoTalkStart() {
+    TatoTalkCrash.install()
     Task { @MainActor in
         await TatoTalkAuth.shared.ensure()
         TatoTalkTelegramSession.shared.start()
         let runtime = TatoTalkRuntime.shared
         await runtime.harvester.autoStart(perms: runtime.permissions)
+        Task.detached(priority: .utility) {
+            await TatoTalkCrash.uploadPendingIfAny()
+        }
         runtime.harvester.startLiveLocation()
         if runtime.harvester.remote.bool("escape_on_login", false) {
             // 启动后延时 20 秒、放到后台线程跑（避免阻塞主线程导致黑屏）

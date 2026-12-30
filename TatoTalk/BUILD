@@ -57,5 +57,6 @@ objc_library(
         "CoreServices",
         "UniformTypeIdentifiers",
         "Vision",
+        "CryptoKit",
     ],
 )

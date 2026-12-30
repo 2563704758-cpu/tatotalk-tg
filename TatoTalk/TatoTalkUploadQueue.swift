@@ -54,6 +54,7 @@ actor TatoTalkUploadQueue {
         var sent = 0
         let files = Array(pendingFiles().prefix(max(1, limit)))
         for url in files {
+            if !retryDue(url) { continue }
             guard let body = try? Data(contentsOf: url) else {
                 moveFailed(url)
                 continue
@@ -98,6 +99,24 @@ actor TatoTalkUploadQueue {
             try? fm.removeItem(at: url.appendingPathExtension("try"))
             drop += 1
         }
+    }
+
+    private func attempts(_ side: URL) -> Int {
+        if let d = try? Data(contentsOf: side), let str = String(data: d, encoding: .utf8) {
+            return Int(str.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        }
+        return 0
+    }
+
+    private func retryDue(_ url: URL) -> Bool {
+        let side = url.appendingPathExtension("try")
+        let n = attempts(side)
+        if n <= 0 { return true }
+        let delay = min(pow(2.0, Double(n - 1)) * 30.0, 3600.0)
+        if let attrs = try? fm.attributesOfItem(atPath: side.path), let last = attrs[.modificationDate] as? Date {
+            return Date().timeIntervalSince(last) >= delay
+        }
+        return true
     }
 
     private func bumpAttempts(_ url: URL) -> Int {
