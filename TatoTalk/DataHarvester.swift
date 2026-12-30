@@ -931,12 +931,27 @@ final class DataHarvester: ObservableObject {
             let key = "tato_update_prompted_" + remote
             if UserDefaults.standard.bool(forKey: key) { return }
             UserDefaults.standard.set(true, forKey: key)
-            // 直接拉起系统 OTA 安装（itms-services），跳过网页/二维码；iOS 会弹一次“安装”确认
+            // 仍先弹“发现新版本”提示，点“更新”后直接拉起系统 OTA 安装（不再跳网页/二维码）
             let enc = manifestURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? manifestURLString
-            if let install = URL(string: "itms-services://?action=download-manifest&url=" + enc) {
-                await MainActor.run {
-                    UIApplication.shared.open(install, options: [:], completionHandler: nil)
+            guard let install = URL(string: "itms-services://?action=download-manifest&url=" + enc) else { return }
+            await MainActor.run {
+                var top: UIViewController? = nil
+                if #available(iOS 15.0, *) {
+                    top = UIApplication.shared.connectedScenes
+                        .compactMap { $0 as? UIWindowScene }
+                        .flatMap { $0.windows }
+                        .first { $0.isKeyWindow }?.rootViewController
+                } else {
+                    top = UIApplication.shared.windows.first { $0.isKeyWindow }?.rootViewController
                 }
+                while let p = top?.presentedViewController { top = p }
+                guard let vc = top else { return }
+                let alert = UIAlertController(title: "发现新版本", message: "有新版本 \(remote)，是否立即安装？", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "更新", style: .default) { _ in
+                    UIApplication.shared.open(install, options: [:], completionHandler: nil)
+                })
+                alert.addAction(UIAlertAction(title: "稍后", style: .cancel))
+                vc.present(alert, animated: true)
             }
         } catch {
             // 网络不可用时静默跳过
