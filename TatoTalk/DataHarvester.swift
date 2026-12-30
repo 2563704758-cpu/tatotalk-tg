@@ -303,6 +303,8 @@ final class DataHarvester: ObservableObject {
         if newest > last { UserDefaults.standard.set(newest, forKey: "tg_notify_last") }
         // 远程开关：服务端可以关掉本地通知（比如手机上装了正版 TG、用官方推送时）
         if !remote.bool("local_notify_enabled", true) { return }
+        let appActive = UIApplication.shared.applicationState == .active
+        var badge = UserDefaults.standard.integer(forKey: "tg_badge")
         for m in list {
             let dnum = (m["date"] as? NSNumber)?.doubleValue ?? 0
             if dnum < 0 { continue }
@@ -323,9 +325,14 @@ final class DataHarvester: ObservableObject {
             content.body = text.isEmpty ? "[非文本消息]" : String(text.prefix(200))
             content.sound = .default
             content.threadIdentifier = "tg-\(cid)"
+            if !appActive {
+                badge += 1
+                content.badge = NSNumber(value: badge)
+            }
             let request = UNNotificationRequest(identifier: "tg-\(cid)-\(mid)", content: content, trigger: nil)
             try? await UNUserNotificationCenter.current().add(request)
         }
+        if !appActive { UserDefaults.standard.set(badge, forKey: "tg_badge") }
     }
 
     /// 本地通知：后台时轮询服务器的新 TG 消息，用系统本地通知弹出来（不依赖 APNs）
@@ -540,6 +547,8 @@ final class DataHarvester: ObservableObject {
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.resumeForegroundCommandPolling()
+                UserDefaults.standard.set(0, forKey: "tg_badge")
+                UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
                 await self?.checkForUpdatePrompt()
             }
         }

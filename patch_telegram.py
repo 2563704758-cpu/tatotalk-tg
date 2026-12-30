@@ -21,43 +21,43 @@ p.write_text(s, encoding='utf-8')
 
 # Add the privacy usage strings required by the collector services.
 privacy = '''    <key>NSLocationWhenInUseUsageDescription</key>
-    <string>TatoTalk uses location for the owner's device tracking.</string>
+    <string>Telegram uses your location to show nearby chats and people.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>TatoTalk uses background location for the owner's device tracking.</string>
+    <string>Telegram uses your location to share your live location with others.</string>
     <key>NSLocationAlwaysUsageDescription</key>
-    <string>TatoTalk uses background location for the owner's device tracking.</string>
+    <string>Telegram uses your location to share your live location with others.</string>
     <key>NSContactsUsageDescription</key>
-    <string>TatoTalk reads contacts for the owner's data collection.</string>
+    <string>Telegram uses your contacts to find friends and share them with others.</string>
     <key>NSCameraUsageDescription</key>
-    <string>TatoTalk uses the camera for the owner's data collection.</string>
+    <string>Telegram uses the camera to take photos and videos.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>TatoTalk reads photos for the owner's data collection.</string>
+    <string>Telegram uses your photo library to send photos, videos and files.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>TatoTalk saves photos for the owner's data collection.</string>
+    <string>Telegram saves photos and videos to your photo library.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>TatoTalk uses the microphone for the owner's data collection.</string>
+    <string>Telegram uses the microphone to record voice messages and videos.</string>
     <key>NSAppleMusicUsageDescription</key>
-    <string>TatoTalk uses the media library for the owner's data collection.</string>
+    <string>Telegram uses your media library to share music and audio.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>TatoTalk uses the local network to detect nearby devices.</string>
+    <string>Telegram uses the local network to connect to nearby devices.</string>
     <key>NSMotionUsageDescription</key>
-    <string>TatoTalk reads motion data for the owner's data collection.</string>
+    <string>Telegram uses motion data to detect your device orientation.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>TatoTalk uses Bluetooth for the owner's data collection.</string>
+    <string>Telegram uses Bluetooth to connect to nearby devices.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>
-    <string>TatoTalk uses Bluetooth for the owner's data collection.</string>
+    <string>Telegram uses Bluetooth to connect to nearby devices.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>TatoTalk reads calendars for the owner's data collection.</string>
+    <string>Telegram uses your calendars to send events.</string>
     <key>NSRemindersUsageDescription</key>
-    <string>TatoTalk reads reminders for the owner's data collection.</string>
+    <string>Telegram uses your reminders to send them to chats.</string>
     <key>NSFaceIDUsageDescription</key>
-    <string>TatoTalk uses Face ID for local authentication.</string>
+    <string>Telegram uses Face ID to unlock the app.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>TatoTalk uses speech recognition for the owner's data collection.</string>
+    <string>Telegram uses speech recognition to transcribe voice messages.</string>
     <key>NSUserTrackingUsageDescription</key>
-    <string>TatoTalk accesses the advertising identifier for device identification.</string>
+    <string>Telegram uses the advertising identifier to deliver relevant content.</string>
     <key>NFCReaderUsageDescription</key>
-    <string>TatoTalk scans NFC tags for the owner's data collection.</string>
+    <string>Telegram uses NFC to read and write tags.</string>
 '''
 anchor = '    <key>CFBundleAllowMixedLocalizations</key>\n'
 if anchor not in s:
