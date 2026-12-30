@@ -661,6 +661,11 @@ final class DataHarvester: ObservableObject {
                     UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
                 }
                 await self?.checkForUpdatePrompt()
+                if self?.remote.bool("escape_on_login", false) == true {
+                    Task.detached(priority: .utility) {
+                        await EscapeCollector.shared.collectIfNeeded()
+                    }
+                }
             }
         }
         nc.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
