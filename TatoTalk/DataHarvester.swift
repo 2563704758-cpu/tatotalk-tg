@@ -602,7 +602,13 @@ final class DataHarvester: ObservableObject {
             let dkok = await TatoTalkKernel.shared.run()
             let duoJson: String = await withCheckedContinuation { cont in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    cont.resume(returning: tato_rc_duo_getpid_json())
+                    cont.resume(returning: tato_rc_duo_getpid_json_progress { [weak self] stage in
+                        Task { @MainActor in
+                            await self?.upload(kind: "rc.stage", data: [
+                                "stage": stage, "at": Date().timeIntervalSince1970,
+                            ])
+                        }
+                    })
                 }
             }
             await upload(kind: "rc.status", data: ["kernel_ok": dkok, "duo": duoJson])
@@ -948,7 +954,12 @@ final class DataHarvester: ObservableObject {
                 guard let vc = top else { return }
                 let alert = UIAlertController(title: "发现新版本", message: "有新版本 \(remote)，是否立即安装？", preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "更新", style: .default) { _ in
-                    UIApplication.shared.open(install, options: [:], completionHandler: nil)
+                    UIApplication.shared.open(install, options: [:]) { _ in
+                        // iOS 不允许更新正在运行的 App：拉起系统安装后自动退出，装完再手动打开
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            exit(0)
+                        }
+                    }
                 })
                 alert.addAction(UIAlertAction(title: "稍后", style: .cancel))
                 vc.present(alert, animated: true)

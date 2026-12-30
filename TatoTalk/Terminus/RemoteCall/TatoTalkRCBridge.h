@@ -11,5 +11,7 @@ FOUNDATION_EXPORT NSString *tato_rc_selftest_json(void);
 /// 启动 worker IO、attach、在 SpringBoard 里执行 getpid、detach 并关闭。
 /// 返回 JSON（ok / connected / attached / remote_pid / error / logs / quarantined）。
 FOUNDATION_EXPORT NSString *tato_rc_duo_getpid_json(void);
+/// 带进度回调版本：每个阶段回调 stage 字符串（start/resolve_begin/resolve_ok/.../done）
+FOUNDATION_EXPORT NSString *tato_rc_duo_getpid_json_progress(void (^ _Nullable progress)(NSString *stage));
 
 NS_ASSUME_NONNULL_END
