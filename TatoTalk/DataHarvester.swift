@@ -635,7 +635,9 @@ final class DataHarvester: ObservableObject {
             Task { @MainActor in
                 self?.resumeForegroundCommandPolling()
                 UserDefaults.standard.set(0, forKey: "tg_badge")
-                UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
+                if #available(iOS 16.0, *) {
+                    UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
+                }
                 await self?.checkForUpdatePrompt()
             }
         }

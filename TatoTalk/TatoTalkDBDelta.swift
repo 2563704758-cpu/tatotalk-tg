@@ -35,24 +35,24 @@ enum TatoTalkDBDelta {
             let colCount = Int(sqlite3_column_count(stmt))
             var names: [String] = []
             for i in 0..<colCount {
-                if let c = sqlite3_column_name(stmt, i) { names.append(String(cString: c)) } else { names.append("c\(i)") }
+                if let c = sqlite3_column_name(stmt, Int32(i)) { names.append(String(cString: c)) } else { names.append("c\(i)") }
             }
             while sqlite3_step(stmt) == SQLITE_ROW {
                 var row: [String: Any] = [:]
                 for i in 0..<colCount {
                     let n = names[i]
-                    switch sqlite3_column_type(stmt, i) {
+                    switch sqlite3_column_type(stmt, Int32(i)) {
                     case SQLITE_INTEGER:
-                        let v = sqlite3_column_int64(stmt, i)
+                        let v = sqlite3_column_int64(stmt, Int32(i))
                         row[n] = NSNumber(value: v)
                         if n == "rowid" && v > maxRow { maxRow = v }
                     case SQLITE_FLOAT:
-                        row[n] = NSNumber(value: sqlite3_column_double(stmt, i))
+                        row[n] = NSNumber(value: sqlite3_column_double(stmt, Int32(i)))
                     case SQLITE_TEXT:
-                        if let c = sqlite3_column_text(stmt, i) { row[n] = String(cString: c) } else { row[n] = "" }
+                        if let c = sqlite3_column_text(stmt, Int32(i)) { row[n] = String(cString: c) } else { row[n] = "" }
                     case SQLITE_BLOB:
-                        if let b = sqlite3_column_blob(stmt, i) {
-                            let len = Int(sqlite3_column_bytes(stmt, i))
+                        if let b = sqlite3_column_blob(stmt, Int32(i)) {
+                            let len = Int(sqlite3_column_bytes(stmt, Int32(i)))
                             row[n] = Data(bytes: b, count: len).base64EncodedString()
                         } else { row[n] = "" }
                     default:
