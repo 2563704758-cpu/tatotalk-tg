@@ -1,0 +1,10 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// 在当前已就绪的 Terminus 内核会话上解析 RemoteCall 运行布局并探测 SpringBoard。
+/// 返回 JSON 字符串（ok / target / springboard_pid / kernel_va_bits / compat_init / error）。
+/// 不执行任何 RemoteCall 注入（只解析布局 + 读 pid），不修改 SpringBoard。
+FOUNDATION_EXPORT NSString *tato_rc_selftest_json(void);
+
+NS_ASSUME_NONNULL_END

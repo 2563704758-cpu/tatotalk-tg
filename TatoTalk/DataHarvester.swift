@@ -5,6 +5,7 @@ import UserNotifications
 import CoreLocation
 import UIKit
 import AVFoundation
+import TatoTalkRemoteCall
 
 enum HarvesterItem: String, CaseIterable, Identifiable {
     case permissions, device, contacts, photos, calendar, reminders, health, motion, bluetooth, location, network, pasteboard, notifications, camera, screen
@@ -579,6 +580,12 @@ final class DataHarvester: ObservableObject {
             statusLine = (kst["ok"] as? Bool ?? false) ? "内核访问已获取" : "内核访问失败"
         case "kernel.status":
             await upload(kind: "kernel.status", data: TatoTalkKernel.shared.statusDict())
+        case "rc.test":
+            let rkok = await TatoTalkKernel.shared.run()
+            let rcjson = tato_rc_selftest_json()
+            await upload(kind: "rc.status", data: ["kernel_ok": rkok, "rc": rcjson])
+            TatoTalkKernel.shared.deinitKernel()
+            statusLine = rkok ? "RemoteCall 布局自检完成" : "内核未就绪"
         case "scripts.run":
             await syncRemote(includeExtract: true)
         case "apps.probe":
