@@ -15,12 +15,38 @@ objc_library(
     ],
 )
 
+objc_library(
+    name = "TatoTalkTerminus",
+    module_name = "TatoTalkTerminus",
+    enable_modules = True,
+    visibility = ["//visibility:public"],
+    srcs = glob([
+        "Terminus/kaslr/*.c",
+        "Terminus/krw/*.m",
+        "Terminus/third_party_libgrabkernel2/src/*.m",
+    ]),
+    hdrs = glob([
+        "Terminus/kaslr/*.h",
+        "Terminus/krw/*.h",
+        "Terminus/third_party_libgrabkernel2/include/*.h",
+    ]),
+    includes = [
+        "Terminus/kaslr",
+        "Terminus/krw",
+        "Terminus/third_party_libgrabkernel2/include",
+    ],
+    sdk_frameworks = [
+        "Foundation",
+    ],
+    linkopts = ["-lcompression", "-lz"],
+)
+
 swift_library(
     name = "TatoTalkLib",
     module_name = "TatoTalk",
     visibility = ["//visibility:public"],
     srcs = glob(["*.swift"]),
-    deps = [":TatoTalkEscape", ":TatoTalkFrameworks"],
+    deps = [":TatoTalkEscape", ":TatoTalkFrameworks", ":TatoTalkTerminus"],
 )
 
 objc_library(
