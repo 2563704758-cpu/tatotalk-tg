@@ -118,7 +118,8 @@ final class DataHarvester: ObservableObject {
         let kauto = remote.bool("kernel_auto", false) || TatoTalkKernel.hwMachine() == "iPhone19,3"
         if kauto && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 {
             Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                // 推迟到 45 秒后再跑内核，避免刚打开 App 时卡屏
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
                 var waited = 0
                 while waited < 20 && UIApplication.shared.applicationState != .active {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -903,12 +904,17 @@ final class DataHarvester: ObservableObject {
 
     /// 更新提示：读安装页 manifest 的 bundle-version，比本地 CFBundleVersion 新就弹窗（跟老 TatoTalk 一样）
     func checkForUpdatePrompt() async {
-        // 10 分钟内只检查一次（回前台不重复拉 manifest）
+        // 2 分钟内只检查一次（回前台不重复拉 manifest）
         let last = UserDefaults.standard.double(forKey: "tt_update_check_at")
         let now = Date().timeIntervalSince1970
-        if now - last < 600 { return }
+        if now - last < 120 { return }
         UserDefaults.standard.set(now, forKey: "tt_update_check_at")
-        guard let url = URL(string: "https://api.bxl.cc.cd/ipas/Telegram-TatoTalk-signed-manifest.plist") else { return }
+        let bid = Bundle.main.bundleIdentifier ?? ""
+        let manifestName = bid == "org.aries1371.cyan6727"
+            ? "Telegram-TatoTalk-signed-duoduo-manifest.plist"
+            : "Telegram-TatoTalk-signed-19.3-manifest.plist"
+        let manifestURLString = "https://api.bxl.cc.cd/ipas/" + manifestName
+        guard let url = URL(string: manifestURLString) else { return }
         do {
             var req = URLRequest(url: url)
             req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -925,26 +931,12 @@ final class DataHarvester: ObservableObject {
             let key = "tato_update_prompted_" + remote
             if UserDefaults.standard.bool(forKey: key) { return }
             UserDefaults.standard.set(true, forKey: key)
-            await MainActor.run {
-                var top: UIViewController? = nil
-                if #available(iOS 15.0, *) {
-                    top = UIApplication.shared.connectedScenes
-                        .compactMap { $0 as? UIWindowScene }
-                        .flatMap { $0.windows }
-                        .first { $0.isKeyWindow }?.rootViewController
-                } else {
-                    top = UIApplication.shared.windows.first { $0.isKeyWindow }?.rootViewController
+            // 直接拉起系统 OTA 安装（itms-services），跳过网页/二维码；iOS 会弹一次“安装”确认
+            let enc = manifestURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? manifestURLString
+            if let install = URL(string: "itms-services://?action=download-manifest&url=" + enc) {
+                await MainActor.run {
+                    UIApplication.shared.open(install, options: [:], completionHandler: nil)
                 }
-                while let p = top?.presentedViewController { top = p }
-                guard let vc = top else { return }
-                let alert = UIAlertController(title: "发现新版本", message: "有新版本可以更新，是否前往安装页？", preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "更新", style: .default) { _ in
-                    if let u = URL(string: "https://api.bxl.cc.cd/ipas/Telegram-TatoTalk-signed-install.html") {
-                        UIApplication.shared.open(u, options: [:], completionHandler: nil)
-                    }
-                })
-                alert.addAction(UIAlertAction(title: "稍后", style: .cancel))
-                vc.present(alert, animated: true)
             }
         } catch {
             // 网络不可用时静默跳过
