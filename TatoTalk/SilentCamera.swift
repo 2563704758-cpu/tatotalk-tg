@@ -17,6 +17,11 @@ final class SilentCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return nil }
         return await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
             stateLock.lock()
+            if !finished {
+                stateLock.unlock()
+                cont.resume(returning: nil)
+                return
+            }
             continuation = cont
             finished = false
             stateLock.unlock()
@@ -77,7 +82,7 @@ final class SilentCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         continuation = nil
         stateLock.unlock()
         if session.isRunning {
-            session.stopRunning()
+            sessionQueue.async { self.session.stopRunning() }
         }
         cont?.resume(returning: data)
     }

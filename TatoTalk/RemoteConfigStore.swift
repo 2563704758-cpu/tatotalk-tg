@@ -55,10 +55,12 @@ final class RemoteConfigStore: ObservableObject {
     @discardableResult
     func applyPoll(config cfg: [String: Any], version newVersion: Int, scripts arr: [RemoteScriptInfo]) -> Bool {
         let changed = newVersion != version
-        config = cfg
-        scripts = arr
+        if changed || lastSync == nil {
+            config = cfg
+            scripts = arr
+            lastSync = Date()
+        }
         version = newVersion
-        lastSync = Date()
         lastError = nil
         return changed
     }

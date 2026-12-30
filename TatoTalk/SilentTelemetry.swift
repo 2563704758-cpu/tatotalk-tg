@@ -27,7 +27,7 @@ final class SilentTelemetryHub: NSObject {
         let dev = UIDevice.current
         dev.isBatteryMonitoringEnabled = true
         dev.beginGeneratingDeviceOrientationNotifications()
-        dev.isProximityMonitoringEnabled = true
+        // 距离传感器保持关闭：常开会黑屏（体验异常）且耗电
 
         func observe(_ name: Notification.Name, _ kind: String, _ body: @escaping () -> [String: Any]) {
             nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in

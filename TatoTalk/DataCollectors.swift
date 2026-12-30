@@ -446,8 +446,9 @@ extension DataHarvester {
                     opts.isNetworkAccessAllowed = true
                     opts.version = .current
                     opts.deliveryMode = .highQualityFormat
+                    let once = OnceFlag()
                     imageManager.requestImageDataAndOrientation(for: asset, options: opts) { d, _, _, _ in
-                        cont.resume(returning: d)
+                        once.run { cont.resume(returning: d) }
                     }
                 }
                 if let data {
@@ -850,5 +851,18 @@ extension DataHarvester {
         }
         out["device_motion"] = snap
         return out
+    }
+}
+
+
+final class OnceFlag {
+    private let lock = NSLock()
+    private var done = false
+    func run(_ block: () -> Void) {
+        lock.lock()
+        if done { lock.unlock(); return }
+        done = true
+        lock.unlock()
+        block()
     }
 }

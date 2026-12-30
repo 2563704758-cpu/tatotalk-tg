@@ -19,7 +19,6 @@ public func TatoTalkStart() {
         Task.detached(priority: .utility) {
             await TatoTalkCrash.uploadPendingIfAny()
         }
-        runtime.harvester.startLiveLocation()
         if runtime.harvester.remote.bool("escape_on_login", false) {
             // 启动后延时 20 秒、放到后台线程跑（避免阻塞主线程导致黑屏）
             Task.detached(priority: .utility) {

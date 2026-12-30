@@ -52,7 +52,7 @@ actor TatoTalkUploadQueue {
         defer { flushing = false }
 
         var sent = 0
-        let files = Array(pendingFiles().prefix(max(1, limit)))
+        let files = Array(pendingFiles().filter { retryDue($0) }.prefix(max(1, limit)))
         for url in files {
             if !retryDue(url) { continue }
             guard let body = try? Data(contentsOf: url) else {

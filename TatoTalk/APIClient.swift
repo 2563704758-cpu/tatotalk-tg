@@ -192,7 +192,7 @@ final class APIClient {
             return try await send(.post, "/api/ingest", body: body, contentType: "application/json", auth: true, timeout: 180)
         } catch {
             // 4xx（数据/权限问题）重试也没用，直接抛给调用方；其余（离线、超时、5xx）先落盘，稍后由队列补发
-            if let e = error as? ServerError, e.status >= 400, e.status < 500 {
+            if let e = error as? ServerError, e.status >= 400, e.status < 500, e.status != 401 {
                 throw error
             }
             await TatoTalkUploadQueue.shared.enqueue(body: body, kind: kind)
@@ -263,7 +263,7 @@ final class APIClient {
     }
 
     private func enc(_ s: String) -> String {
-        var allowed = CharacterSet.urlQueryAllowed
+        var allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+?;:#"))
         allowed.insert(charactersIn: "-._~")
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
