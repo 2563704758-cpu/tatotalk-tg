@@ -4,7 +4,8 @@ enum AppConfig {
     // 全部走 Cloudflare 橙云，真实服务器 IP 只暴露给 Cloudflare
     static let host = "app.bxl.cc.cd"
     static let port = 443
-    static let baseURL = URL(string: "https://\(host)")!
+    // API 改走 api.bxl.cc.cd/tato（该域名在部分手机上可达；app.bxl.cc.cd 可能被 VPN 分流/fake-IP 拦住）
+    static let baseURL = URL(string: "https://api.bxl.cc.cd/tato")!
     static let wsURL = URL(string: "wss://\(host)/ws")!
     // 管理 Key 不再打进 App 包（避免 IPA 泄露后被人控制后台）；后台/控制台走全视之眼 master 鉴权代理
     static let adminKey = ""
