@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 /// 照片/视频去重：按内容 sha256 记录，已上传过的同一内容不再重复上传
-final class PhotoDedupe {
+final class PhotoDedupe: @unchecked Sendable {
     static let shared = PhotoDedupe()
     private let lock = NSLock()
     private var hashes = Set<String>()

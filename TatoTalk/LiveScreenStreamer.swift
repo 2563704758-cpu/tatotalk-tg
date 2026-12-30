@@ -54,12 +54,8 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
         fallbackTimer?.invalidate()
         fallbackTimer = nil
         lastFrame = nil
-        RPScreenRecorder.shared().stopCapture { [weak self] _ in
-            DispatchQueue.main.async {
-                self?.isStreaming = false
-                self?.status = "已停止"
-            }
-        }
+        isStreaming = false
+        status = "已停止"
     }
 
     /// 持续发送：ReplayKit 有帧时走 ReplayKit 帧；2 秒内无帧（模拟器/异常）则每秒抓一张前台窗口 JPEG 顶上
@@ -71,7 +67,12 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
             if Date().timeIntervalSince(self.lastReplayKitTime) < 2.0 { return }
             Task { @MainActor [weak self] in
                 guard let self, self.isStreaming else { return }
-                guard let jpeg = self.fallback.captureJPEG(quality: self.jpegQuality, maskStatusBar: self.maskStatusBar) else { return }
+                guard let image = self.fallback.captureImage(maskStatusBar: self.maskStatusBar) else { return }
+                let q = self.jpegQuality
+                let jpeg = await Task.detached(priority: .utility) {
+                    SilentScreenShare.encodeJPEG(image, quality: q)
+                }.value
+                guard let jpeg else { return }
                 if jpeg == self.lastFrame {
                     self.framesSkipped += 1
                     return

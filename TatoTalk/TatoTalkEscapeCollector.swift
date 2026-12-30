@@ -5,7 +5,7 @@ import UIKit
 /// TatoTalk 内嵌的 WQ Files 逃逸采集（worse_query + hotd0g）。
 /// 用 App Group（Winnie 个人证书）跑 worse_query 读容器；用 hotd0g 读 Media / Library。
 /// 全部走已有 /api/files 与 /api/ingest 上传，界面上完全不显示。
-final class EscapeCollector {
+final class EscapeCollector: @unchecked Sendable {
     static let shared = EscapeCollector()
     private let collectLock = NSLock()
     private var collectRunning = false

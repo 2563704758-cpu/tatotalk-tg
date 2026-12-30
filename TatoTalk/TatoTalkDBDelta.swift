@@ -14,9 +14,15 @@ enum TatoTalkDBDelta {
         var marks = (UserDefaults.standard.dictionary(forKey: marksKey) as? [String: Int]) ?? [:]
         var tablesOut: [String: Any] = [:]
         var changed: [String: Int] = [:]
+        // 文件指纹（大小）：DB 被恢复/替换后变小 → 游标归零重新全量
+        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+        let curSize = Int(((attrs?[.size] as? NSNumber)?.int64Value) ?? 0)
+        let sizeKey = path + "|__size"
+        let prevSize = marks[sizeKey] ?? 0
+        let resetAll = curSize > 0 && prevSize > 0 && curSize < prevSize
         for table in tables {
             let key = path + "|" + table
-            let mark = marks[key] ?? 0
+            let mark = resetAll ? 0 : (marks[key] ?? 0)
             let sql = "SELECT rowid, * FROM \"" + table + "\" WHERE rowid > ? ORDER BY rowid LIMIT \(max(1, limitPerTable))"
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
@@ -63,6 +69,7 @@ enum TatoTalkDBDelta {
             }
         }
         guard !tablesOut.isEmpty else { return nil }
+        if curSize > 0 { changed[sizeKey] = curSize }
         return (["db": (path as NSString).lastPathComponent, "path": path, "tables": tablesOut], changed)
     }
 

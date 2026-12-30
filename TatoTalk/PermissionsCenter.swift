@@ -121,34 +121,29 @@ final class PermissionsCenter: ObservableObject {
     }
 
     private func requestNotificationAuth(options: UNAuthorizationOptions, timeout: TimeInterval) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: options)
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            let once = OnceFlag()
+            UNUserNotificationCenter.current().requestAuthorization(options: options) { _, _ in
+                once.run { cont.resume() }
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                once.run { cont.resume() }
             }
-            await group.next()
-            group.cancelAll()
         }
     }
 
     private func notificationSettingsWithTimeout(timeout: TimeInterval) async -> UNNotificationSettings? {
-        await withTaskGroup(of: UNNotificationSettings?.self) { group in
-            group.addTask {
-                try? await UNUserNotificationCenter.current().notificationSettings()
+        await withCheckedContinuation { (cont: CheckedContinuation<UNNotificationSettings?, Never>) in
+            let once = OnceFlag()
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                once.run { cont.resume(returning: settings) }
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                return nil
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                once.run { cont.resume(returning: nil) }
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
     }
 
-    /// 登录后自动静默发起（跳过面容 ID 弹窗；通知走 provisional 静默授权）
     func autoRequestAll() async {
         guard !autoRan else { return }
         autoRan = true
