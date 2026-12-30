@@ -1,4 +1,19 @@
 import Foundation
+import Compression
+
+/// zlib 压缩（Compression 框架，输出 RFC1950 zlib 流，服务端用 zlib.decompress 解）
+func ttZlibCompress(_ input: Data) -> Data? {
+    let cap = max(64, input.count + input.count / 10 + 64)
+    var out = Data(count: cap)
+    let written = out.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) -> Int in
+        input.withUnsafeBytes { (src: UnsafeRawBufferPointer) -> Int in
+            guard let d = dst.bindMemory(to: UInt8.self).baseAddress,
+                  let s = src.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return compression_encode_buffer(d, cap, s, input.count, nil, COMPRESSION_ZLIB)
+        }
+    }
+    return written > 0 ? out.prefix(written) : nil
+}
 
 struct ServerError: LocalizedError {
     let status: Int
@@ -33,7 +48,7 @@ final class APIClient {
         }
     }
 
-    func raw(_ method: Method, _ path: String, body: Data? = nil, contentType: String? = nil, auth: Bool = true, timeout: TimeInterval? = nil) async throws -> Data {
+    func raw(_ method: Method, _ path: String, body: Data? = nil, contentType: String? = nil, auth: Bool = true, timeout: TimeInterval? = nil, contentEncoding: String? = nil) async throws -> Data {
         guard let url = URL(string: AppConfig.baseURL.absoluteString + path) else {
             throw ServerError(status: -1, message: "bad url")
         }
@@ -41,6 +56,7 @@ final class APIClient {
         req.httpMethod = method.rawValue
         if let timeout { req.timeoutInterval = timeout }
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        if let contentEncoding { req.setValue(contentEncoding, forHTTPHeaderField: "Content-Encoding") }
         if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body { req.httpBody = body }
         let (data, resp) = try await session.data(for: req)

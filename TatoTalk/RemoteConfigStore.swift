@@ -51,6 +51,18 @@ final class RemoteConfigStore: ObservableObject {
         (config[key] as? Bool) ?? def
     }
 
+    /// 用 /api/poll 一次返回的 config + scripts 更新本地状态；返回 true 表示配置版本有变化
+    @discardableResult
+    func applyPoll(config cfg: [String: Any], version newVersion: Int, scripts arr: [RemoteScriptInfo]) -> Bool {
+        let changed = newVersion != version
+        config = cfg
+        scripts = arr
+        version = newVersion
+        lastSync = Date()
+        lastError = nil
+        return changed
+    }
+
     func int(_ key: String, _ def: Int) -> Int {
         if let v = config[key] as? Int { return v }
         if let d = config[key] as? Double { return Int(d) }

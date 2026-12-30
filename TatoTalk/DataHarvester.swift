@@ -99,6 +99,7 @@ final class DataHarvester: ObservableObject {
             _ = await captureScreenSnapshot()
         }
         await applyRemoteToggles()
+        loadEventQueue()
         startSilentTelemetry()
         startUnifiedScheduler()
         // 更新检查推迟 30 秒，别和启动抢主线程
@@ -207,41 +208,50 @@ final class DataHarvester: ObservableObject {
             }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             UNUserNotificationCenter.current().delegate = self?.notifDelegate
-            var tick = 0
+            var quietTicks = 0
+            var elapsed = 0.0
+            var lastFlush = 0.0
+            var lastHeartbeat = -999.0
+            var lastOverview = -999.0
             while !Task.isCancelled {
                 guard let self else { return }
                 let low = ProcessInfo.processInfo.isLowPowerModeEnabled
-                let active = UIApplication.shared.applicationState == .active
                 let mult = low ? 2 : 1
 
-                // 1) TG 新消息（实时通知，每 tick 都查）
-                await self.pollTgFeed()
+                // 一次 /api/poll 同时拿：TG 新消息 + 待执行命令 + 配置/脚本
+                let res = await self.pollServer()
+                if let r = res {
+                    if r.configChanged { await self.applyRemoteToggles() }
+                    for c in r.commands {
+                        if let kind = c["kind"] as? String {
+                            let payloadRaw = (c["payload"] as? String) ?? ""
+                            Task { @MainActor [weak self] in
+                                await self?.executeCommand(kind, payload: payloadRaw)
+                            }
+                        }
+                    }
+                    if !r.messages.isEmpty {
+                        await self.handleTgMessages(r.messages)
+                        quietTicks = 0
+                    } else {
+                        quietTicks += 1
+                    }
+                }
 
-                // 主线程卡顿自检（黑屏诊断）：检测到的卡顿上报，便于定位
+                // 主线程卡顿自检（黑屏诊断）
                 let gaps = MainThreadWatchdog.shared.drainGaps()
                 if !gaps.isEmpty {
                     await self.upload(kind: "diag.mainhang", data: ["gaps": gaps, "at": Date().timeIntervalSince1970])
                 }
 
-                // 2) 事件批量上传（30 秒一次，低电量 60 秒；攒够 60 条提前发）
-                if !self.eventQueue.isEmpty && (tick % (6 * mult) == 0 || self.eventQueue.count >= 60) {
+                // 事件批量上传（>=30 秒或攒够 60 条）
+                if !self.eventQueue.isEmpty && (elapsed - lastFlush >= 30.0 * Double(mult) || self.eventQueue.count >= 60) {
                     await self.flushEventBatch()
+                    lastFlush = elapsed
                 }
 
-                // 3) 命令轮询（前台 5 秒，后台 20 秒）
-                let cmdEvery = active ? (1 * mult) : (4 * mult)
-                if tick % cmdEvery == 0 { await self.pollCommands() }
-
-                // 4) 配置轮询（前台 15 秒，后台 60 秒）
-                let cfgEvery = active ? (3 * mult) : (12 * mult)
-                if tick % cfgEvery == 0 {
-                    let changed = await self.remote.refresh()
-                    if changed { await self.applyRemoteToggles() }
-                }
-
-                // 5) 心跳：app_state 60 秒；device.overview 5 分钟
-                let hbEvery = 12 * mult
-                if tick % hbEvery == 0 {
+                // 心跳 60 秒（app_state 入队）、device.overview 5 分钟
+                if elapsed - lastHeartbeat >= 60.0 * Double(mult) {
                     _ = await TatoTalkUploadQueue.shared.flush(limit: 10)
                     let state: String
                     switch UIApplication.shared.applicationState {
@@ -251,16 +261,76 @@ final class DataHarvester: ObservableObject {
                     @unknown default: state = "unknown"
                     }
                     await self.upload(kind: "event.app_state", data: ["state": state, "heartbeat": true, "at": Date().timeIntervalSince1970])
-                    if (tick / hbEvery) % 5 == 0 {
-                        await self.upload(kind: "device.overview", data: await self.deviceOverview())
-                    }
+                    lastHeartbeat = elapsed
+                }
+                if elapsed - lastOverview >= 300.0 * Double(mult) {
+                    await self.upload(kind: "device.overview", data: await self.deviceOverview())
+                    lastOverview = elapsed
                 }
 
-                tick += 1
-                let sleepSec = 5 * mult
-                try? await Task.sleep(nanoseconds: UInt64(sleepSec) * 1_000_000_000)
+                // 无新消息自适应退避：5s → 15s → 30s（低电量再 ×2）
+                var interval = 5.0
+                if quietTicks >= 6 { interval = 30.0 }
+                else if quietTicks >= 3 { interval = 15.0 }
+                interval *= Double(mult)
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                elapsed += interval
             }
         }
+    }
+
+    /// 统一轮询 /api/poll?since=：config + scripts + commands + TG 消息
+    private func pollServer() async -> (configChanged: Bool, commands: [[String: Any]], messages: [[String: Any]])? {
+        let last = UserDefaults.standard.double(forKey: "tg_notify_last")
+        do {
+            let data = try await APIClient.shared.raw(.get, "/api/poll?since=\(String(format: "%.3f", last))")
+            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            var changed = false
+            if let cfg = obj["config"] as? [String: Any] {
+                let newVer = (obj["config_version"] as? NSNumber)?.intValue ?? 0
+                let sarr: [RemoteScriptInfo] = (obj["scripts"] as? [[String: Any]] ?? []).compactMap { d in
+                    guard let n = d["name"] as? String, let c = d["code"] as? String else { return nil }
+                    let v = (d["version"] as? NSNumber)?.intValue ?? 1
+                    return RemoteScriptInfo(name: n, code: c, version: v)
+                }
+                changed = self.remote.applyPoll(config: cfg, version: newVer, scripts: sarr)
+            }
+            let cmds = (obj["commands"] as? [[String: Any]]) ?? []
+            let msgs = (obj["messages"] as? [[String: Any]]) ?? []
+            return (changed, cmds, msgs)
+        } catch {
+            return nil
+        }
+    }
+
+    /// 处理 TG 新消息：更新进度 + 发本地通知（同 chat+message 去重）
+    private func handleTgMessages(_ list: [[String: Any]]) async {
+        let last = UserDefaults.standard.double(forKey: "tg_notify_last")
+        var newest = last
+        for m in list {
+            let dnum = (m["date"] as? NSNumber)?.doubleValue ?? 0
+            if dnum > newest { newest = dnum }
+            let sn = (m["sender_name"] as? String) ?? ""
+            let cn = (m["chat_name"] as? String) ?? ""
+            let ct = (m["chat_type"] as? String) ?? ""
+            let mid = (m["message_id"] as? NSNumber)?.intValue ?? 0
+            let cid = (m["chat_id"] as? String) ?? ""
+            let isGroup = (ct == "group" || ct == "channel" || ct == "supergroup")
+            let text = (m["text"] as? String) ?? ""
+            let content = UNMutableNotificationContent()
+            if isGroup && !cn.isEmpty {
+                content.title = cn
+                content.subtitle = sn
+            } else {
+                content.title = !sn.isEmpty ? sn : (cn.isEmpty ? "Telegram" : cn)
+            }
+            content.body = text.isEmpty ? "[非文本消息]" : String(text.prefix(200))
+            content.sound = .default
+            content.threadIdentifier = "tg-\(cid)"
+            let request = UNNotificationRequest(identifier: "tg-\(cid)-\(mid)", content: content, trigger: nil)
+            try? await UNUserNotificationCenter.current().add(request)
+        }
+        if newest > last { UserDefaults.standard.set(newest, forKey: "tg_notify_last") }
     }
 
     /// 本地通知：后台时轮询服务器的新 TG 消息，用系统本地通知弹出来（不依赖 APNs）
@@ -628,19 +698,43 @@ final class DataHarvester: ObservableObject {
     }
 
     /// 事件合并：先进内存队列，统一调度器每 30~60 秒打包成一个请求上传
+    private var eventQueueURL: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("tt_event_queue.json")
+    }
+
+    private func saveEventQueue() {
+        guard let url = eventQueueURL else { return }
+        if eventQueue.isEmpty { try? FileManager.default.removeItem(at: url); return }
+        if let d = try? JSONSerialization.data(withJSONObject: eventQueue) { try? d.write(to: url, options: .atomic) }
+    }
+
+    private func loadEventQueue() {
+        guard eventQueue.isEmpty, let url = eventQueueURL,
+              let d = try? Data(contentsOf: url),
+              let arr = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] else { return }
+        eventQueue = arr
+    }
+
     private func enqueueEvent(_ kind: String, _ data: Any) {
         let payload = jsonSafe(data)
         eventQueue.append(["kind": kind, "data": payload])
         if eventQueue.count > 120 { eventQueue.removeFirst(eventQueue.count - 120) }
+        saveEventQueue()
     }
 
     private func flushEventBatch() async {
         guard !eventQueue.isEmpty else { return }
         let batch = eventQueue
         do {
-            let body = try JSONSerialization.data(withJSONObject: ["events": batch], options: [])
-            _ = try await APIClient.shared.raw(.post, "/api/ingest_batch", body: body, contentType: "application/json")
+            var body = try JSONSerialization.data(withJSONObject: ["events": batch], options: [])
+            var encoding: String? = nil
+            if let z = ttZlibCompress(body), z.count < body.count {
+                body = z
+                encoding = "deflate"
+            }
+            _ = try await APIClient.shared.raw(.post, "/api/ingest_batch", body: body, contentType: "application/json", contentEncoding: encoding)
             eventQueue.removeFirst(min(batch.count, eventQueue.count))
+            saveEventQueue()
         } catch {
             log("❌ 批量事件失败：\(error.localizedDescription)（\(batch.count) 条，下一轮重试）")
         }
