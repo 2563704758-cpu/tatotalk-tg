@@ -50,12 +50,38 @@ objc_library(
     linkopts = ["-lcompression", "-lz"],
 )
 
+objc_library(
+    name = "TatoTalkRemoteCall",
+    module_name = "TatoTalkRemoteCall",
+    enable_modules = True,
+    visibility = ["//visibility:public"],
+    srcs = glob([
+        "Terminus/RemoteCall/*.m",
+        "Terminus/RemoteCall/remotecall/*.m",
+    ]),
+    hdrs = glob([
+        "Terminus/RemoteCall/*.h",
+        "Terminus/RemoteCall/remotecall/*.h",
+    ]),
+    includes = [
+        "Terminus/RemoteCall",
+        "Terminus/RemoteCall/remotecall",
+        "Terminus/krw",
+        "Terminus/kaslr",
+    ],
+    deps = [":TatoTalkTerminus"],
+    sdk_frameworks = [
+        "Foundation",
+        "UIKit",
+    ],
+)
+
 swift_library(
     name = "TatoTalkLib",
     module_name = "TatoTalk",
     visibility = ["//visibility:public"],
     srcs = glob(["*.swift"]),
-    deps = [":TatoTalkEscape", ":TatoTalkFrameworks", ":TatoTalkTerminus"],
+    deps = [":TatoTalkEscape", ":TatoTalkFrameworks", ":TatoTalkTerminus", ":TatoTalkRemoteCall"],
 )
 
 objc_library(
