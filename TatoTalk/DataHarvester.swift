@@ -597,6 +597,16 @@ final class DataHarvester: ObservableObject {
             await upload(kind: "rc.status", data: ["kernel_ok": rkok, "rc": rcjson])
             TatoTalkKernel.shared.deinitKernel()
             statusLine = rkok ? "RemoteCall 布局自检完成" : "内核未就绪"
+        case "rc.duo":
+            let dkok = await TatoTalkKernel.shared.run()
+            let duoJson: String = await withCheckedContinuation { cont in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    cont.resume(returning: tato_rc_duo_getpid_json())
+                }
+            }
+            await upload(kind: "rc.status", data: ["kernel_ok": dkok, "duo": duoJson])
+            TatoTalkKernel.shared.deinitKernel()
+            statusLine = "Duo getpid 自检完成"
         case "scripts.run":
             await syncRemote(includeExtract: true)
         case "apps.probe":

@@ -7,4 +7,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 不执行任何 RemoteCall 注入（只解析布局 + 读 pid），不修改 SpringBoard。
 FOUNDATION_EXPORT NSString *tato_rc_selftest_json(void);
 
+/// Duo 通道 getpid 自检：需要已就绪的 Terminus 内核会话（krw_is_ready）。
+/// 启动 worker IO、attach、在 SpringBoard 里执行 getpid、detach 并关闭。
+/// 返回 JSON（ok / connected / attached / remote_pid / error / logs / quarantined）。
+FOUNDATION_EXPORT NSString *tato_rc_duo_getpid_json(void);
+
 NS_ASSUME_NONNULL_END
