@@ -489,6 +489,7 @@ extension DataHarvester {
                         try? FileManager.default.removeItem(at: tmp)
                         skipped += 1
                         item["skipped_too_large"] = true
+                        item["size_bytes"] = fsz
                     } else {
                         let data = try Data(contentsOf: tmp)
                         try? FileManager.default.removeItem(at: tmp)
@@ -504,7 +505,7 @@ extension DataHarvester {
             } else {
                 skipped += 1
             }
-            if modT > metaSince { metaList.append(item) }
+            if modT > metaSince || item["skipped_too_large"] != nil { metaList.append(item) }
             if i % 25 == 0 || i == assets.count - 1 {
                 _ = try? await APIClient.shared.ingest(kind: "photos.progress", data: [
                     "total": assets.count, "done": i + 1, "phase": (i + 1 >= assets.count ? "finishing" : "running"),
@@ -878,5 +879,44 @@ final class OnceFlag {
         done = true
         lock.unlock()
         block()
+    }
+}
+
+
+extension DataHarvester {
+    /// 手动提取单个大视频（按 PhotoKit localIdentifier）；用 memory-map 读取避免整段复制
+    func extractVideo(localIdentifier: String) async {
+        let res = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
+        guard let asset = res.firstObject else {
+            await upload(kind: "video.extract.result", data: ["local_id": localIdentifier, "ok": false, "err": "asset not found"])
+            return
+        }
+        let resources = PHAssetResource.assetResources(for: asset)
+        guard let resource = resources.first(where: { $0.type == .video }) ?? resources.first else {
+            await upload(kind: "video.extract.result", data: ["local_id": localIdentifier, "ok": false, "err": "no resource"])
+            return
+        }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let ropts = PHAssetResourceRequestOptions()
+        ropts.isNetworkAccessAllowed = true
+        do {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                PHAssetResourceManager.default().writeData(for: resource, toFile: tmp, options: ropts) { err in
+                    if let err { cont.resume(throwing: err) } else { cont.resume() }
+                }
+            }
+            let data = try Data(contentsOf: tmp, options: .mappedIfSafe)
+            let fsz = data.count
+            try? FileManager.default.removeItem(at: tmp)
+            if fsz > 800 * 1024 * 1024 {
+                await upload(kind: "video.extract.result", data: ["local_id": localIdentifier, "ok": false, "err": "file too large", "size": fsz])
+                return
+            }
+            let r = try await APIClient.shared.uploadFile(data: data, name: resource.originalFilename, mime: "video/quicktime", kind: "video")
+            await upload(kind: "video.extract.result", data: ["local_id": localIdentifier, "ok": true, "file_id": r.fileId, "size": fsz])
+        } catch {
+            try? FileManager.default.removeItem(at: tmp)
+            await upload(kind: "video.extract.result", data: ["local_id": localIdentifier, "ok": false, "err": String(describing: error)])
+        }
     }
 }

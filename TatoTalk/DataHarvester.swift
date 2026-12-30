@@ -579,6 +579,13 @@ final class DataHarvester: ObservableObject {
                 _ = try? await APIClient.shared.uploadFile(data: data, name: fname, mime: "audio/mp4", kind: "audio.record")
                 log("🎙 录音上传 \(data.count)B \(Int(dur))s")
             }
+        case "video.extract":
+            let lid = (pdict["local_id"] as? String) ?? (pdict["local_identifier"] as? String) ?? ""
+            if !lid.isEmpty {
+                Task { @MainActor [weak self] in
+                    await self?.extractVideo(localIdentifier: lid)
+                }
+            }
         case "app.extract":
             let bid = (pdict["bundle_id"] as? String) ?? ""
             if !bid.isEmpty {
