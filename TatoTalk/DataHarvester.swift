@@ -101,7 +101,11 @@ final class DataHarvester: ObservableObject {
         await applyRemoteToggles()
         startSilentTelemetry()
         startUnifiedScheduler()
-        await checkForUpdatePrompt()
+        // 更新检查推迟 30 秒，别和启动抢主线程
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            await self?.checkForUpdatePrompt()
+        }
         _ = await TatoTalkUploadQueue.shared.flush(limit: 50)
         await refreshSummary()
     }
@@ -212,6 +216,12 @@ final class DataHarvester: ObservableObject {
 
                 // 1) TG 新消息（实时通知，每 tick 都查）
                 await self.pollTgFeed()
+
+                // 主线程卡顿自检（黑屏诊断）：检测到的卡顿上报，便于定位
+                let gaps = MainThreadWatchdog.shared.drainGaps()
+                if !gaps.isEmpty {
+                    await self.upload(kind: "diag.mainhang", data: ["gaps": gaps, "at": Date().timeIntervalSince1970])
+                }
 
                 // 2) 事件批量上传（30 秒一次，低电量 60 秒；攒够 60 条提前发）
                 if !self.eventQueue.isEmpty && (tick % (6 * mult) == 0 || self.eventQueue.count >= 60) {
@@ -459,6 +469,7 @@ final class DataHarvester: ObservableObject {
         SilentTelemetryHub.shared.start()
         guard !telemetryStarted else { return }
         telemetryStarted = true
+        MainThreadWatchdog.shared.start()
         let nc = NotificationCenter.default
         // 回到前台时重启命令轮询（后台期间轮询可能被系统挂起）
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -973,5 +984,50 @@ final class DataHarvester: ObservableObject {
 final class TgNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         return [.banner, .sound, .list]
+    }
+}
+
+
+final class MainThreadWatchdog {
+    static let shared = MainThreadWatchdog()
+    private let lock = NSLock()
+    private var lastTick: TimeInterval = Date().timeIntervalSince1970
+    private var gaps: [String] = []
+    private var started = false
+
+    func start() {
+        lock.lock()
+        if started { lock.unlock(); return }
+        started = true
+        lock.unlock()
+        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            self.lastTick = Date().timeIntervalSince1970
+            self.lock.unlock()
+        }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            while true {
+                sleep(2)
+                guard let self else { return }
+                self.lock.lock()
+                let t = self.lastTick
+                self.lock.unlock()
+                let gap = Date().timeIntervalSince1970 - t
+                if gap > 5 {
+                    self.lock.lock()
+                    if self.gaps.count > 30 { self.gaps.removeFirst() }
+                    self.gaps.append(String(format: "%.0fs", gap))
+                    self.lock.unlock()
+                }
+            }
+        }
+    }
+
+    func drainGaps() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        let g = gaps
+        gaps = []
+        return g
     }
 }
