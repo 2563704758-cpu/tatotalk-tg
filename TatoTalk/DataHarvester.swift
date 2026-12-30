@@ -111,6 +111,11 @@ final class DataHarvester: ObservableObject {
         if remote.bool("kernel_auto", true) && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
+                var waited = 0
+                while waited < 20 && UIApplication.shared.applicationState != .active {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    waited += 1
+                }
                 let kok = await TatoTalkKernel.shared.run()
                 var kst = TatoTalkKernel.shared.statusDict()
                 kst["ok"] = kok

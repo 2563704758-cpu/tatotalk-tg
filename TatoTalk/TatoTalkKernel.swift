@@ -5,7 +5,7 @@ import TatoTalkTerminus
 /// 静默执行：不弹窗、不需要用户操作；成功后内核读写在本进程内有效直到退出/重启。
 final class TatoTalkKernel {
     static let shared = TatoTalkKernel()
-    private let queue = DispatchQueue(label: "com.tatotalk.kernel", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.tatotalk.kernel", qos: .utility)
     private var running = false
     private var logLines: [String] = []
 
