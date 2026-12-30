@@ -8,6 +8,12 @@ import Network
 final class SilentTelemetryHub: NSObject {
     static let shared = SilentTelemetryHub()
     var onEvent: ((String, [String: Any]) -> Void)?
+    private let wifiLock = NSLock()
+    private var _isWiFi = false
+    var isWiFi: Bool {
+        wifiLock.lock(); defer { wifiLock.unlock() }
+        return _isWiFi
+    }
 
     private var started = false
     private let pathMonitor = NWPathMonitor()
@@ -89,6 +95,9 @@ final class SilentTelemetryHub: NSObject {
             @unknown default: break
             }
             let key = status + "|" + types.joined(separator: ",") + "|" + (path.isExpensive ? "1" : "0") + (path.isConstrained ? "1" : "0") + (path.supportsIPv4 ? "1" : "0") + (path.supportsIPv6 ? "1" : "0")
+            self?.wifiLock.lock()
+            self?._isWiFi = (status == "satisfied") && types.contains("wifi")
+            self?.wifiLock.unlock()
             if key == self?.lastNetworkKey { return }
             self?.lastNetworkKey = key
             self?.emit("event.network", [

