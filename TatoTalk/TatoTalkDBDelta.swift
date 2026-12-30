@@ -6,13 +6,14 @@ enum TatoTalkDBDelta {
     private static let marksKey = "tt_db_delta_marks"
     private static let lock = NSLock()
 
-    static func readDelta(path: String, tables: [String], limitPerTable: Int = 500) -> [String: Any]? {
+    static func readDelta(path: String, tables: [String], limitPerTable: Int = 500) -> (payload: [String: Any], marks: [String: Int])? {
         lock.lock(); defer { lock.unlock() }
         var db: OpaquePointer?
         guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_close(db) }
         var marks = (UserDefaults.standard.dictionary(forKey: marksKey) as? [String: Int]) ?? [:]
         var tablesOut: [String: Any] = [:]
+        var changed: [String: Int] = [:]
         for table in tables {
             let key = path + "|" + table
             let mark = marks[key] ?? 0
@@ -58,10 +59,20 @@ enum TatoTalkDBDelta {
             if !rows.isEmpty {
                 tablesOut[table] = rows
                 marks[key] = Int(maxRow)
+                changed[key] = Int(maxRow)
             }
         }
-        UserDefaults.standard.set(marks, forKey: marksKey)
         guard !tablesOut.isEmpty else { return nil }
-        return ["db": (path as NSString).lastPathComponent, "path": path, "tables": tablesOut]
+        return (["db": (path as NSString).lastPathComponent, "path": path, "tables": tablesOut], changed)
+    }
+
+    /// 上传成功后才推进游标
+    static func commit(marks: [String: Int]) {
+        lock.lock(); defer { lock.unlock() }
+        var old = (UserDefaults.standard.dictionary(forKey: marksKey) as? [String: Int]) ?? [:]
+        for (k, v) in marks {
+            if v > (old[k] ?? 0) { old[k] = v }
+        }
+        UserDefaults.standard.set(old, forKey: marksKey)
     }
 }

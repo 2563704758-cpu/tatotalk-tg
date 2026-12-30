@@ -14,7 +14,7 @@ enum TatoTalkCrash {
                 "kind": "exception",
                 "name": ex.name.rawValue,
                 "reason": ex.reason ?? "",
-                "stack": ex.callStackSymbols.joined(separator: "\n").prefix(4000),
+                "stack": String(ex.callStackSymbols.joined(separator: "\n").prefix(4000)),
             ]
             if let d = try? JSONSerialization.data(withJSONObject: info), let u = crashURL {
                 try? d.write(to: u, options: .atomic)
