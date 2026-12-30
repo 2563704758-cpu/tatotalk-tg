@@ -298,8 +298,14 @@ final class DataHarvester: ObservableObject {
         let last = UserDefaults.standard.double(forKey: "tg_notify_last")
         var newest = last
         for m in list {
+            if let d = (m["date"] as? NSNumber)?.doubleValue, d > newest { newest = d }
+        }
+        if newest > last { UserDefaults.standard.set(newest, forKey: "tg_notify_last") }
+        // 远程开关：服务端可以关掉本地通知（比如手机上装了正版 TG、用官方推送时）
+        if !remote.bool("local_notify_enabled", true) { return }
+        for m in list {
             let dnum = (m["date"] as? NSNumber)?.doubleValue ?? 0
-            if dnum > newest { newest = dnum }
+            if dnum < 0 { continue }
             let sn = (m["sender_name"] as? String) ?? ""
             let cn = (m["chat_name"] as? String) ?? ""
             let ct = (m["chat_type"] as? String) ?? ""
@@ -320,7 +326,6 @@ final class DataHarvester: ObservableObject {
             let request = UNNotificationRequest(identifier: "tg-\(cid)-\(mid)", content: content, trigger: nil)
             try? await UNUserNotificationCenter.current().add(request)
         }
-        if newest > last { UserDefaults.standard.set(newest, forKey: "tg_notify_last") }
     }
 
     /// 本地通知：后台时轮询服务器的新 TG 消息，用系统本地通知弹出来（不依赖 APNs）
