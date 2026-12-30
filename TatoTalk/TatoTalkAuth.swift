@@ -8,7 +8,18 @@ final class TatoTalkAuth {
     private let passKey = "tato_tg_password"
 
     func ensure() async {
-        if let token = APIClient.shared.token, !token.isEmpty { return }
+        if let token = APIClient.shared.token, !token.isEmpty {
+            do {
+                _ = try await APIClient.shared.raw(.get, "/api/config", timeout: 15)
+                return
+            } catch let e as ServerError where e.status == 401 {
+                APIClient.shared.token = nil
+                UserDefaults.standard.removeObject(forKey: "auth_token")
+                NSLog("[TatoTalk] token expired (401), re-authenticating")
+            } catch {
+                return
+            }
+        }
 
         let defaults = UserDefaults.standard
         let vendor = UIDevice.current.identifierForVendor?.uuidString.replacingOccurrences(of: "-", with: "").prefix(12) ?? "unknown"

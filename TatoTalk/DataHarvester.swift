@@ -106,6 +106,12 @@ final class DataHarvester: ObservableObject {
             _ = await captureScreenSnapshot()
         }
         await applyRemoteToggles()
+        await upload(kind: "diag.boot", data: [
+            "build": (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "",
+            "auth": (APIClient.shared.token?.isEmpty == false),
+            "os": ProcessInfo.processInfo.operatingSystemVersionString,
+            "at": Date().timeIntervalSince1970,
+        ])
         loadEventQueue()
         startSilentTelemetry()
         startUnifiedScheduler()
@@ -360,6 +366,11 @@ final class DataHarvester: ObservableObject {
             let msgs = (obj["messages"] as? [[String: Any]]) ?? []
             return (changed, cmds, msgs)
         } catch {
+            if let se = error as? ServerError, se.status == 401 {
+                UserDefaults.standard.removeObject(forKey: "auth_token")
+                APIClient.shared.token = nil
+                await TatoTalkAuth.shared.ensure()
+            }
             return nil
         }
     }
