@@ -15,11 +15,19 @@ NSString *tato_rc_duo_getpid_json(void) {
             d[@"ok"] = @NO;
             d[@"error"] = @"kernel not ready";
         } else {
-            if (RCDemoCurrentTarget() != RCDemoTargetDuo) {
+            NSMutableArray<NSString *> *attempts = [NSMutableArray array];
+            BOOL resolved = (RCDemoCurrentTarget() == RCDemoTargetDuo);
+            for (int i = 0; i < 5 && !resolved; i++) {
                 NSString *err = nil;
-                RCDemoResolveTarget(&err);
-                if (err.length) d[@"resolve_error"] = err;
+                resolved = RCDemoResolveTarget(&err);
+                if (resolved) {
+                    [attempts addObject:@"ok"];
+                } else {
+                    [attempts addObject:err.length ? err : @"failed"];
+                    usleep(800000);
+                }
             }
+            d[@"resolve_attempts"] = attempts;
             if (RCDemoCurrentTarget() != RCDemoTargetDuo) {
                 d[@"ok"] = @NO;
                 d[@"error"] = @"target is not Duo";
