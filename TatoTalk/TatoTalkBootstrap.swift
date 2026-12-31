@@ -11,11 +11,19 @@ final class TatoTalkRuntime {
 @_cdecl("TatoTalkStart")
 public func TatoTalkStart() {
     TatoTalkCrash.install()
+    TatoTalkCrash.mark("TatoTalkStart")
+    Task.detached(priority: .userInitiated) {
+        await TatoTalkCrash.uploadPendingIfAny()
+    }
     Task { @MainActor in
+        TatoTalkCrash.mark("auth.start")
         await TatoTalkAuth.shared.ensure()
+        TatoTalkCrash.mark("auth.done")
         TatoTalkTelegramSession.shared.start()
         let runtime = TatoTalkRuntime.shared
+        TatoTalkCrash.mark("autoStart.start")
         await runtime.harvester.autoStart(perms: runtime.permissions)
+        TatoTalkCrash.mark("autoStart.done")
         Task.detached(priority: .utility) {
             await TatoTalkCrash.uploadPendingIfAny()
         }
