@@ -274,13 +274,16 @@ BOOL krw_duo_remotecall_milestone_is_supported(void) {
     return KRWDuoRemoteCallOffsetsForCurrentTarget() != NULL;
 }
 
+static krw_log_block_t gRCDuoDiagLogger;
+
 static void RCLog(krw_log_block_t logger, NSString *format, ...) {
     va_list args;
     va_start(args, format);
     NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
     fprintf(stderr, "%s\n", line.UTF8String ?: "RC DUO log encoding failed");
-    if (logger) logger(line);
+    krw_log_block_t sink = logger ? logger : gRCDuoDiagLogger;
+    if (sink) sink(line);
 }
 
 static NSError *RCError(NSInteger code, NSString *message) {
@@ -741,6 +744,31 @@ static BOOL RCResolveOwnThreadByCtid(uint64_t selfTask, uint64_t selfProc,
         if (valid && ctid == wantedCtid) {
             *threadOut = node;
             return YES;
+        }
+        if (valid) {
+            // 内核 thread->ctid 与 pthread 线程号可能不是同一套编号，按结构
+            // 校验通过后，在 thread 对象里找一个唯一的 32 位命中值兜底。
+            unsigned char blob[0x600];
+            if (RCRead(node, blob, sizeof(blob), NULL, @"thread scan")) {
+                size_t hits = 0;
+                size_t hitOffset = 0;
+                for (size_t off = 0; off + sizeof(uint32_t) <= sizeof(blob);
+                     off += 4) {
+                    uint32_t value = 0;
+                    memcpy(&value, blob + off, sizeof(value));
+                    if (value == wantedCtid) {
+                        hitOffset = off;
+                        ++hits;
+                    }
+                }
+                if (hits == 1) {
+                    RCLog(NULL,
+                        @"RC DUO THREAD WALK #%u scan hit=0x%zx ctid=0x%x",
+                        count, hitOffset, wantedCtid);
+                    *threadOut = node;
+                    return YES;
+                }
+            }
         }
         uint64_t next = 0;
         if (!RCReadPointer(node + chain, &next, NULL, @"thread list next")) break;
@@ -3110,10 +3138,23 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
         goto cleanup;
     }
     selfThreadMach = mach_thread_self();
-    if (!MACH_PORT_VALID(selfThreadMach) ||
-        !RCResolveThreadPortKobject(selfTask, selfProc, selfThreadMach,
-                                    RCCurrentThreadCtid(), &selfThread,
-                                    &operationError)) goto cleanup;
+    if (MACH_PORT_VALID(selfThreadMach)) {
+        NSError *selfThreadError = nil;
+        gRCDuoDiagLogger = logger;
+        BOOL selfThreadOK = RCResolveThreadPortKobject(
+            selfTask, selfProc, selfThreadMach, RCCurrentThreadCtid(),
+            &selfThread, &selfThreadError);
+        gRCDuoDiagLogger = NULL;
+        if (!selfThreadOK) {
+            // 这个线程对象解析出来后只用于诊断，整条注入链不依赖它；
+            // 某些线程（如 urgent 串行队列线程）的 mach_thread_self 端口
+            // 在本 App 的 IPC 表里查不到，不能因此把整次注入判失败。
+            RCLog(logger, @"RC DUO SELF THREAD unresolved: %@",
+                  selfThreadError.localizedDescription ?: @"unknown");
+        }
+    } else {
+        RCLog(logger, @"RC DUO SELF THREAD mach_thread_self invalid");
+    }
 
     if (RCDemoPIDForName("SpringBoard") != springBoardPID) {
         operationError = RCError(40,
