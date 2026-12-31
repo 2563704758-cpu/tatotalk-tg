@@ -131,6 +131,33 @@ if '<string>weixin</string>' not in s:
     s = s.replace(scheme_anchor, scheme_anchor + scheme_extra, 1)
     p.write_text(s, encoding='utf-8')
 
+# 自注册一个 URL scheme（tatott://），供 SpringBoard 侧 RemoteCall 用
+# -[LSApplicationWorkspace openURL:] 把 App 拉回前台（openApplicationWithBundleID:
+# 在 iOS 27 的 SpringBoard 里返回 0，不起作用）。追加到已有的 CFBundleURLTypes 数组里。
+if 'tatott' not in s:
+    _url_type = '''        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.d59246t59a.tatotalk</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>tatott</string>
+            </array>
+        </dict>
+'''
+    _url_anchor = '<key>CFBundleURLTypes</key>\n    <array>\n'
+    if _url_anchor in s:
+        s = s.replace(_url_anchor, _url_anchor + _url_type, 1)
+        p.write_text(s, encoding='utf-8')
+        print('patched CFBundleURLTypes (tatott)')
+    else:
+        _new = ('    <key>CFBundleURLTypes</key>\n    <array>\n' + _url_type +
+                '    </array>\n')
+        s = s.replace(anchor, _new + anchor, 1)
+        p.write_text(s, encoding='utf-8')
+        print('patched CFBundleURLTypes (new, tatott)')
+
 main = Path('Telegram/Telegram-iOS/main.m')
 m = main.read_text(encoding='utf-8')
 if 'TatoTalkStart' not in m:
