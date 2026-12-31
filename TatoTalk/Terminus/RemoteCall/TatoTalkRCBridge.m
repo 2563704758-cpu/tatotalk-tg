@@ -6,6 +6,53 @@
 #import "rc_compat.h"
 #import "remotecall/duo_milestone.h"
 #import "remotecall/duo_worker_io.h"
+#import <objc/runtime.h>
+#import <ptrauth.h>
+#import <unistd.h>
+
+/*
+ * 自检：在本进程里用 objc 的 arm64e 函数指针约定（key=A, modifier=0）签名一个 IMP，
+ * method_setImplementation 之后用 objc_msgSend 调一次。通过才允许去 SpringBoard 里
+ * 安装同样的钩子；不通过只影响本 App（会被系统重新拉起），不会碰 SpringBoard。
+ */
+@interface TatoIMPAuthProbe : NSObject
+- (uint32_t)tatoProbeValue;
++ (uint32_t)tatoProbeExpected;
+@end
+
+@implementation TatoIMPAuthProbe
+- (uint32_t)tatoProbeValue { return 0u; }
++ (uint32_t)tatoProbeExpected {
+    return (uint32_t)((uintptr_t)getpid() ^ 0x5a5a5a5aU) | 1u;
+}
+@end
+
+static uint32_t TatoIMPAuthProbeReplacement(id self, SEL _cmd) {
+    (void)self;
+    (void)_cmd;
+    return [TatoIMPAuthProbe tatoProbeExpected];
+}
+
+int tato_imp_auth_selftest(void) {
+    Class cls = objc_getClass("TatoIMPAuthProbe");
+    if (!cls) return -1;
+    Method method = class_getInstanceMethod(cls, sel_registerName("tatoProbeValue"));
+    if (!method) return -2;
+    uint32_t expected = [TatoIMPAuthProbe tatoProbeExpected];
+    IMP replacement = (IMP)ptrauth_sign_unauthenticated(
+        (void *)&TatoIMPAuthProbeReplacement,
+        ptrauth_key_function_pointer, 0);
+    IMP original = method_setImplementation(method, replacement);
+    TatoIMPAuthProbe *probe = [[TatoIMPAuthProbe alloc] init];
+    uint32_t got = 0;
+    @try {
+        got = [probe tatoProbeValue];
+    } @catch (NSException *e) {
+        got = 0;
+    }
+    method_setImplementation(method, original);
+    return (got == expected && expected != 0) ? 1 : 0;
+}
 
 static NSString *tato_rc_duo_getpid_impl(void (^ _Nullable progress)(NSString *stage)) {
     void (^emit)(NSString *) = ^(NSString *stage) {
