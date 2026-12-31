@@ -2436,6 +2436,9 @@ static BOOL RCDuoRunOverlay(
         RCLog(logger, @"RC DUO ACTION hideIndicator method=0x%016llx oldImp=0x%016llx",
               method, oldImp);
     }
+    if (gRCDuoExtraAction != 0) {
+        return YES;
+    }
     uint64_t app = 0, windows = 0, host = 0, scene = 0, window = 0;
     if (!RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
             exceptionPort, pending, pendingActive, objcMsgSend, appClass,
@@ -3211,7 +3214,7 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
     BOOL pendingActive = YES;
     BOOL overlayPassed = !runOverlay;
     RCDuoThreadState phaseOriginalState = firstException.state;
-    if (runOverlay && validReturnTrap && observedPID == springBoardPID) {
+    if ((runOverlay || gRCDuoExtraAction != 0) && validReturnTrap && observedPID == springBoardPID) {
         overlayPassed = RCDuoRunOverlay(
             &pacSigner, targetThread, targetOriginalOptions, exceptionPort,
             &returnException, &pendingActive, progress, logger,
