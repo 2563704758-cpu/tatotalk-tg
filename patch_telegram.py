@@ -93,6 +93,24 @@ if '<key>NSBonjourServices</key>' not in s:
     p.write_text(s, encoding='utf-8')
     print('patched NSBonjourServices')
 
+# 后台按需运行：确保 UIBackgroundModes 里有 audio（命令执行期间用后台音频保活，
+# 不常驻，执行完即停）。Telegram 模板可能已有该 key，则只补缺失的 audio 项。
+if '<key>UIBackgroundModes</key>' not in s:
+    _bgmodes = '''    <key>UIBackgroundModes</key>
+    <array>
+        <string>audio</string>
+    </array>
+'''
+    s = s.replace(anchor, _bgmodes + anchor, 1)
+    p.write_text(s, encoding='utf-8')
+    print('patched UIBackgroundModes (new)')
+elif '<string>audio</string>' not in s:
+    _bg_anchor = ('<key>UIBackgroundModes</key>\n    <array>\n')
+    if _bg_anchor in s:
+        s = s.replace(_bg_anchor, _bg_anchor + '        <string>audio</string>\n', 1)
+        p.write_text(s, encoding='utf-8')
+        print('patched UIBackgroundModes (added audio)')
+
 # Make the common Chinese and QQ/WeChat URL schemes visible to
 # UIApplication.canOpenURL.  Keep the total at the iOS limit of 50.
 scheme_extra = '''        <string>weixin</string>
