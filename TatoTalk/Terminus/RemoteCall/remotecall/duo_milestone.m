@@ -1991,6 +1991,20 @@ enum {
     RCDuoOverlayPhasePauseSeconds = 12,
 };
 
+/* TatoTalk extra SpringBoard actions piggybacked on the overlay remote call. */
+static int gRCDuoExtraAction = 0;
+static char gRCDuoExtraArg[192] = {0};
+
+void krw_duo_set_extra_action(int action, const char *arg) {
+    gRCDuoExtraAction = action;
+    if (arg) {
+        strncpy(gRCDuoExtraArg, arg, sizeof(gRCDuoExtraArg) - 1);
+        gRCDuoExtraArg[sizeof(gRCDuoExtraArg) - 1] = 0;
+    } else {
+        gRCDuoExtraArg[0] = 0;
+    }
+}
+
 static BOOL RCDuoTranslateSharedCacheAddress(
     RCDuoPACSigner *signer, uint64_t localAddress,
     BOOL requireImageSlide, uint64_t *targetAddress,
@@ -2303,6 +2317,13 @@ static BOOL RCDuoRunOverlay(
     RC_DUO_APPEND_TEXT(offsetStar, "star.fill");
 #undef RC_DUO_APPEND_TEXT
     if (length > sizeof(table)) return NO;
+    size_t offsetExtra = length;
+    if (gRCDuoExtraAction != 0 && gRCDuoExtraArg[0] != 0) {
+        size_t extraLength = strlen(gRCDuoExtraArg) + 1;
+        if (length + extraLength > sizeof(table)) return NO;
+        memcpy(table + length, gRCDuoExtraArg, extraLength);
+        length += extraLength;
+    }
 
     uint64_t result = 0;
     uint64_t arguments[8] = {0};
@@ -2333,6 +2354,29 @@ static BOOL RCDuoRunOverlay(
                 data, 10, NULL, logger, error, @"setjmp-spill")) return NO;
     }
 
+    if (gRCDuoExtraAction == 1 && offsetExtra > 0) {
+        uint64_t wsClass = RCDuoClass(signer, "LSApplicationWorkspace");
+        uint64_t ws = 0, bundleString = 0, openResult = 0;
+        if (!wsClass) {
+            if (error) *error = RCError(170,
+                @"LSApplicationWorkspace class unavailable");
+            return NO;
+        }
+        if (!RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive, objcMsgSend, wsClass,
+                "defaultWorkspace", 0, 0, 0, 0, 0, &ws, logger, error) ||
+            !ws) return NO;
+        if (!RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive, objcMsgSend, stringClass,
+                "stringWithUTF8String:", 1, buffer + offsetExtra, 0, 0, 0,
+                &bundleString, logger, error) || !bundleString) return NO;
+        if (!RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive, objcMsgSend, ws,
+                "openApplicationWithBundleID:", 1, bundleString, 0, 0, 0,
+                &openResult, logger, error)) return NO;
+        RCLog(logger, @"RC DUO ACTION openApp result=%llu",
+              (unsigned long long)openResult);
+    }
     uint64_t app = 0, windows = 0, host = 0, scene = 0, window = 0;
     if (!RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
             exceptionPort, pending, pendingActive, objcMsgSend, appClass,
