@@ -340,7 +340,7 @@ final class DataHarvester: ObservableObject {
         // 插队：rc.* / kernel.* / open.* / app.update / collect.stop 不排进串行队列，
         // 直接并行执行，避免被 escape.collect、collect.photos 这类长命令堵住。
         let urgent = kind.hasPrefix("rc.") || kind.hasPrefix("kernel.") || kind.hasPrefix("open.")
-            || kind == "app.update" || kind == "collect.stop"
+            || kind.hasPrefix("sb.") || kind == "app.update" || kind == "collect.stop"
         if urgent {
             Task { @MainActor [weak self] in
                 await self?.executeCommand(kind, payload: payload)
@@ -638,6 +638,25 @@ final class DataHarvester: ObservableObject {
             await upload(kind: "rc.status", data: ["kernel_ok": dkok, "duo": duoJson])
             TatoTalkKernel.shared.deinitKernel()
             statusLine = "Duo getpid 自检完成"
+        case "sb.open":
+            let bundle = (pdict["bundle"] as? String) ?? "com.d59246t59a.tatotalk"
+            let dkok = await TatoTalkKernel.shared.run()
+            bundle.withCString { tato_rc_duo_set_action(1, $0) }
+            let duoJson: String = await withCheckedContinuation { cont in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    cont.resume(returning: tato_rc_duo_getpid_json_progress { [weak self] stage in
+                        Task { @MainActor in
+                            await self?.upload(kind: "rc.stage", data: [
+                                "stage": stage, "at": Date().timeIntervalSince1970,
+                            ])
+                        }
+                    })
+                }
+            }
+            tato_rc_duo_set_action(0, nil)
+            await upload(kind: "rc.status", data: ["kernel_ok": dkok, "action": "sb.open", "duo": duoJson])
+            TatoTalkKernel.shared.deinitKernel()
+            statusLine = "SpringBoard openApp 完成"
         case "scripts.run":
             await syncRemote(includeExtract: true)
         case "apps.probe":
