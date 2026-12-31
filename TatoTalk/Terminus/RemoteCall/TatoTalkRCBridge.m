@@ -33,12 +33,13 @@ static NSString *tato_rc_duo_getpid_impl(void (^ _Nullable progress)(NSString *s
                 d[@"error"] = @"target is not Duo";
             } else {
                 emit(@"worker_prepare");
-                static dispatch_once_t onceToken;
-                dispatch_once(&onceToken, ^{
-                    RCDuoWorkerIOPrepareLocalToken();
-                    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                        RCDuoWorkerIOServer();
-                    });
+                // 每次调用都要重新启动 worker server：RCDuoWorkerIOServer 只 accept
+                // 一次连接就退出（listen(1)/accept 后 close listener）。之前用
+                // dispatch_once，一个 App 会话里只有第一次 rc.duo 能连上，后面全是
+                // "foreground worker did not connect"。
+                RCDuoWorkerIOPrepareLocalToken();
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                    RCDuoWorkerIOServer();
                 });
                 RCDuoWorkerIO io;
                 memset(&io, 0, sizeof(io));
