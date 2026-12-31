@@ -2411,31 +2411,13 @@ static BOOL RCDuoRunOverlay(
         RCLog(logger, @"RC DUO ACTION screenshot written=%llu",
               (unsigned long long)written);
     }
-    if (gRCDuoExtraAction == 3 && offsetExtra > 0) {
-        uint64_t cls = 0, method = 0, oldImp = 0;
-        arguments[0] = buffer + offsetExtra;
-        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
-                exceptionPort, pending, pendingActive,
-                (uint64_t)(uintptr_t)&objc_getClass, arguments, 1, NULL, 0,
-                &cls, logger, error, @"objc_getClass") || !cls) return NO;
-        uint64_t sel = RCDuoSelector(signer, "_handleNewDomainData:");
-        if (!sel) return NO;
-        arguments[0] = cls;
-        arguments[1] = sel;
-        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
-                exceptionPort, pending, pendingActive,
-                (uint64_t)(uintptr_t)&class_getInstanceMethod, arguments, 2,
-                NULL, 0, &method, logger, error, @"class_getInstanceMethod") ||
-            !method) return NO;
-        arguments[0] = method;
-        arguments[1] = (uint64_t)(uintptr_t)&getpid;
-        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
-                exceptionPort, pending, pendingActive,
-                (uint64_t)(uintptr_t)&method_setImplementation, arguments, 2,
-                NULL, 0, &oldImp, logger, error, @"method_setImplementation"))
-            return NO;
-        RCLog(logger, @"RC DUO ACTION hideIndicator method=0x%016llx oldImp=0x%016llx",
-              method, oldImp);
+    if (gRCDuoExtraAction == 3) {
+        // 已禁用：本地 sel_registerName 得到的 selector 不在共享缓存里，换算后是
+        // 垃圾指针；且 method_setImplementation 写入的 IMP 未按 arm64e 签名，
+        // objc_msgSend 认证会失败 → 曾导致 SpringBoard 崩溃/内核 panic 重启。
+        if (error) *error = RCError(172,
+            @"hideIndicator disabled (unsafe selector/IMP on arm64e)");
+        return NO;
     }
     if (gRCDuoExtraAction != 0) {
         return YES;
