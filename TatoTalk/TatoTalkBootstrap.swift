@@ -11,6 +11,7 @@ final class TatoTalkRuntime {
 @_cdecl("TatoTalkStart")
 public func TatoTalkStart() {
     TatoTalkCrash.install()
+    TatoTalkPush.install()
     TatoTalkCrash.mark("TatoTalkStart")
     Task.detached(priority: .userInitiated) {
         await TatoTalkCrash.uploadPendingIfAny()
