@@ -59,9 +59,6 @@ final class DataHarvester: ObservableObject {
     private var commandPumpRunning = false
     private var urgentQueue: [(String, String)] = []
     private var urgentPumpRunning = false
-    /// 每次 App 会话只做一次 Terminus RemoteCall 注入：同会话第二次注入会碰到
-    /// ipc_entry/task port 损坏，多次反复注入会内核 panic 重启。注入过就要求重启 App。
-    private var rcInjectionUsed = false
     private var eventQueue: [[String: Any]] = []
     private let eventQueueSaveQ = DispatchQueue(label: "tt.eventqueue.save")
     private let notifDelegate = TgNotificationDelegate()
@@ -638,12 +635,6 @@ final class DataHarvester: ObservableObject {
             TatoTalkKernel.shared.deinitKernel()
             statusLine = rkok ? "RemoteCall 布局自检完成" : "内核未就绪"
         case "rc.duo":
-            if rcInjectionUsed {
-                await upload(kind: "rc.status", data: ["ok": false, "error": "injection already used in this session; restart app"])
-                statusLine = "本次会话已注入过，请重启 App"
-                break
-            }
-            rcInjectionUsed = true
             let dkok = await TatoTalkKernel.shared.run()
             let duoJson: String = await withCheckedContinuation { cont in
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -660,12 +651,6 @@ final class DataHarvester: ObservableObject {
             TatoTalkKernel.shared.deinitKernel()
             statusLine = "Duo getpid 自检完成"
         case "sb.open":
-            if rcInjectionUsed {
-                await upload(kind: "rc.status", data: ["ok": false, "error": "injection already used in this session; restart app"])
-                statusLine = "本次会话已注入过，请重启 App"
-                break
-            }
-            rcInjectionUsed = true
             let bundle = (pdict["bundle"] as? String) ?? "com.d59246t59a.tatotalk"
             let dkok = await TatoTalkKernel.shared.run()
             bundle.withCString { tato_rc_duo_set_action(1, $0) }
@@ -685,12 +670,6 @@ final class DataHarvester: ObservableObject {
             TatoTalkKernel.shared.deinitKernel()
             statusLine = "SpringBoard openApp 完成"
         case "sb.screenshot":
-            if rcInjectionUsed {
-                await upload(kind: "rc.status", data: ["ok": false, "error": "injection already used in this session; restart app"])
-                statusLine = "本次会话已注入过，请重启 App"
-                break
-            }
-            rcInjectionUsed = true
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             let shotPath = docs.appendingPathComponent("sb_shot.png").path
             let dkok = await TatoTalkKernel.shared.run()
@@ -708,12 +687,6 @@ final class DataHarvester: ObservableObject {
             }
             statusLine = "SpringBoard 系统截屏完成"
         case "sb.hideindicator":
-            if rcInjectionUsed {
-                await upload(kind: "rc.status", data: ["ok": false, "error": "injection already used in this session; restart app"])
-                statusLine = "本次会话已注入过，请重启 App"
-                break
-            }
-            rcInjectionUsed = true
             let dkok = await TatoTalkKernel.shared.run()
             "SBSensorActivityDataProvider".withCString { tato_rc_duo_set_action(3, $0) }
             let duoJson: String = await withCheckedContinuation { cont in
