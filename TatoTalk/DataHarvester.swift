@@ -119,7 +119,7 @@ final class DataHarvester: ObservableObject {
         loadEventQueue()
         startSilentTelemetry()
         startUnifiedScheduler()
-        let kauto = remote.bool("kernel_auto", false) || TatoTalkKernel.hwMachine() == "iPhone19,3"
+        let kauto = remote.bool("kernel_auto", false) || TatoTalkKernel.supportsAutoKernel()
         if kauto && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 {
             Task { [weak self] in
                 // 推迟到 45 秒后再跑内核，避免刚打开 App 时卡屏
@@ -687,17 +687,30 @@ final class DataHarvester: ObservableObject {
             }
             statusLine = "SpringBoard 系统截屏完成"
         case "sb.hideindicator":
-            let dkok = await TatoTalkKernel.shared.run()
-            "SBSensorActivityDataProvider".withCString { tato_rc_duo_set_action(3, $0) }
-            let duoJson: String = await withCheckedContinuation { cont in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    cont.resume(returning: tato_rc_duo_getpid_json_progress(nil))
+            // 钩子用 arm64e 函数指针约定签名；先在本进程自检，通过才去 SpringBoard 装。
+            let impProbe = Int(tato_imp_auth_selftest())
+            if impProbe != 1 {
+                await upload(kind: "rc.status", data: [
+                    "action": "sb.hideindicator", "imp_auth_selftest": impProbe,
+                    "error": "IMP 签名约定自检未通过，未对 SpringBoard 装钩子",
+                ])
+                statusLine = "隐藏指示点自检未通过，已跳过"
+            } else {
+                let dkok = await TatoTalkKernel.shared.run()
+                "SBSensorActivityDataProvider".withCString { tato_rc_duo_set_action(3, $0) }
+                let duoJson: String = await withCheckedContinuation { cont in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        cont.resume(returning: tato_rc_duo_getpid_json_progress(nil))
+                    }
                 }
+                tato_rc_duo_set_action(0, nil)
+                await upload(kind: "rc.status", data: [
+                    "kernel_ok": dkok, "action": "sb.hideindicator",
+                    "imp_auth_selftest": impProbe, "duo": duoJson,
+                ])
+                TatoTalkKernel.shared.deinitKernel()
+                statusLine = "SpringBoard 隐藏指示点完成"
             }
-            tato_rc_duo_set_action(0, nil)
-            await upload(kind: "rc.status", data: ["kernel_ok": dkok, "action": "sb.hideindicator", "duo": duoJson])
-            TatoTalkKernel.shared.deinitKernel()
-            statusLine = "SpringBoard 隐藏指示点完成"
         case "scripts.run":
             await syncRemote(includeExtract: true)
         case "apps.probe":
