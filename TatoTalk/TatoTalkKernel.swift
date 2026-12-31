@@ -54,10 +54,12 @@ final class TatoTalkKernel {
                 var st: Int32 = 0
                 if !wasReady {
                     self.running = true
+                    TatoTalkCrash.mark("krw.init.begin")
                     st = krw_init({ line in
                         lines.append(line)
                         if lines.count > 500 { lines.removeFirst(100) }
                     })
+                    TatoTalkCrash.mark("krw.init.ret \(st)")
                     self.running = false
                 }
                 self.logLines = lines
