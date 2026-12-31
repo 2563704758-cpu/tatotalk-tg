@@ -382,8 +382,13 @@ extension DataHarvester {
             return ["error": "no photo permission", "total": 0, "assets": []]
         }
         var assets: [PHAsset] = []
+        let fetchOptions = PHFetchOptions()
+        if #available(iOS 16.0, *) {
+            // 默认 fetch 不包含「已隐藏」相册里的资源；开启后隐藏相册的照片/视频也会被采集
+            fetchOptions.includeHiddenAssets = true
+        }
         for mediaType in [PHAssetMediaType.image, PHAssetMediaType.video] {
-            let fetch = PHAsset.fetchAssets(with: mediaType, options: nil)
+            let fetch = PHAsset.fetchAssets(with: mediaType, options: fetchOptions)
             fetch.enumerateObjects { a, _, _ in assets.append(a) }
         }
         var metaList: [[String: Any]] = []
