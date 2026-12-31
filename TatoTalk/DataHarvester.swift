@@ -57,6 +57,8 @@ final class DataHarvester: ObservableObject {
     private var handledCommandIds = Set<Int>()
     private var commandQueue: [(String, String)] = []
     private var commandPumpRunning = false
+    private var urgentQueue: [(String, String)] = []
+    private var urgentPumpRunning = false
     private var eventQueue: [[String: Any]] = []
     private let eventQueueSaveQ = DispatchQueue(label: "tt.eventqueue.save")
     private let notifDelegate = TgNotificationDelegate()
@@ -342,8 +344,18 @@ final class DataHarvester: ObservableObject {
         let urgent = kind.hasPrefix("rc.") || kind.hasPrefix("kernel.") || kind.hasPrefix("open.")
             || kind.hasPrefix("sb.") || kind == "app.update" || kind == "collect.stop"
         if urgent {
+            // 紧急命令走自己的串行队列：不排长命令队列，但彼此之间仍然串行
+            // （KRW / RemoteCall 是全局状态，并发跑会卡在 connect_begin）
+            urgentQueue.append((kind, payload))
+            if urgentPumpRunning { return }
+            urgentPumpRunning = true
             Task { @MainActor [weak self] in
-                await self?.executeCommand(kind, payload: payload)
+                guard let self else { return }
+                while !self.urgentQueue.isEmpty {
+                    let item = self.urgentQueue.removeFirst()
+                    await self.executeCommand(item.0, payload: item.1)
+                }
+                self.urgentPumpRunning = false
             }
             return
         }
