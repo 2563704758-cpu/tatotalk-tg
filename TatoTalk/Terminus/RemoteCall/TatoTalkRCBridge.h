@@ -17,4 +17,8 @@ FOUNDATION_EXPORT NSString *tato_rc_duo_getpid_json_progress(void (^ _Nullable p
 /// 设置 Duo overlay 里的额外 SpringBoard 动作（0=无，1=拉起 App，arg=Bundle ID）。
 FOUNDATION_EXPORT void tato_rc_duo_set_action(int action, const char * _Nullable argument);
 
+/// 本进程内验证 arm64e 的 IMP 签名约定（key=A, modifier=0）：
+/// 1 = 通过，0 = 结果不符，负值 = 环境缺类/方法。只在 App 自己进程里跑。
+FOUNDATION_EXPORT int tato_imp_auth_selftest(void);
+
 NS_ASSUME_NONNULL_END
