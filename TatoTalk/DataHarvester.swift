@@ -539,6 +539,11 @@ final class DataHarvester: ObservableObject {
     }
 
     private func executeCommand(_ kind: String, payload: String = "") async {
+        // 按需后台：命令执行期间向系统申请后台时间，执行完即释放（不做常驻）
+        let bgTask = UIApplication.shared.beginBackgroundTask(withName: "cmd." + kind) {}
+        defer {
+            if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask) }
+        }
         log("📩 远程指令：\(kind)")
         var pdict: [String: Any] = [:]
         if let d = payload.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
