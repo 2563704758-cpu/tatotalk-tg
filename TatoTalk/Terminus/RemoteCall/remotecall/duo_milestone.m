@@ -9,6 +9,7 @@
 #import <mach/mach.h>
 #import <mach/mach_port.h>
 #import <mach/task_info.h>
+#import <mach/thread_info.h>
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
 #import <pthread.h>
@@ -120,6 +121,7 @@ static NSError *RCError(NSInteger code, NSString *message);
 typedef struct {
     _Atomic int phase;
     _Atomic uint32_t threadPort;
+    _Atomic uint32_t ctid;
     _Atomic int result;
     mach_port_t dummyThread;
     mach_port_t exceptionPort;
@@ -146,6 +148,7 @@ typedef struct {
 typedef struct {
     _Atomic int phase;
     _Atomic uint32_t threadPort;
+    _Atomic uint32_t ctid;
     _Atomic uint64_t first;
     _Atomic uint64_t firstModifier;
     _Atomic uint64_t second;
@@ -195,6 +198,10 @@ static void RCDuoHelperExitTrampoline(void *rawResult) {
 
 static void *RCDuoMutexWakeThread(void *rawContext) {
     RCDuoMutexWakeContext *context = rawContext;
+    uint64_t selfTid = 0;
+    if (pthread_threadid_np(NULL, &selfTid) == 0 && selfTid)
+        atomic_store_explicit(&context->ctid, (uint32_t)selfTid,
+                              memory_order_relaxed);
     atomic_store_explicit(&context->threadPort, mach_thread_self(),
                           memory_order_relaxed);
     int starting = RCDuoMutexWakeStarting;
@@ -656,6 +663,138 @@ static BOOL RCResolvePortKobject(uint64_t selfTask, mach_port_t name,
     return YES;
 }
 
+/*
+ * The IPC-table path above can land on a freed entry when the app's port
+ * table is large or has been grown/rebuilt (observed on iOS 27: ie_object
+ * read back as 0x...0001, the free-list tag). Every caller only ever resolves
+ * a thread that lives in this very task, so an IPC lookup miss is not fatal:
+ * walk task->threads and match the kernel ctid against the pthread thread id
+ * that user space already knows. Every candidate is validated through
+ * thread_ro (owner/task/proc) before it is accepted.
+ */
+static uint32_t RCCurrentThreadCtid(void) {
+    uint64_t tid = 0;
+    if (pthread_threadid_np(NULL, &tid) != 0 || !tid) return 0;
+    return (uint32_t)tid;
+}
+
+static uint32_t RCPthreadCtid(pthread_t thread) {
+    uint64_t tid = 0;
+    if (!thread || pthread_threadid_np(thread, &tid) != 0 || !tid) return 0;
+    return (uint32_t)tid;
+}
+
+static uint32_t RCMachThreadCtid(mach_port_t machThread) {
+    if (!MACH_PORT_VALID(machThread)) return 0;
+    thread_identifier_info_data_t info = {0};
+    mach_msg_type_number_t count = THREAD_IDENTIFIER_INFO_COUNT;
+    if (thread_info(machThread, THREAD_IDENTIFIER_INFO,
+                    (thread_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    if (!info.thread_id) return 0;
+    return (uint32_t)info.thread_id;
+}
+
+static BOOL RCResolveOwnThreadByCtid(uint64_t selfTask, uint64_t selfProc,
+                                     uint32_t wantedCtid, uint64_t *threadOut,
+                                     NSError **error) {
+    const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
+    if (!wantedCtid || !o->task_threads || o->thread_t_tro < 0x18 || !threadOut) {
+        if (error) *error = RCError(29,
+            @"thread ctid resolution needs a live thread list anchor");
+        return NO;
+    }
+    if (!selfProc) {
+        const RCDemoLayout *layout = RCDemoCurrentLayout();
+        if (layout && layout->self_task == selfTask) selfProc = layout->self_proc;
+    }
+    if (!selfProc) {
+        if (error) *error = RCError(29, @"self proc was unavailable");
+        return NO;
+    }
+    uint32_t chain = o->thread_t_tro - 0x10;
+    uint64_t head = selfTask + o->task_threads;
+    uint64_t node = 0;
+    if (!RCReadPointer(head, &node, NULL, @"task thread list head")) {
+        if (error) *error = RCError(29, @"task thread list was unreadable");
+        return NO;
+    }
+    for (unsigned count = 0; count < 4096; ++count) {
+        if (!node || node == head || !RCIsKernelPointer(node)) break;
+        uint64_t tro = 0, owner = 0, ownerTask = 0, ownerProc = 0;
+        uint32_t ctid = 0;
+        BOOL valid = RCReadPointer(node + o->thread_t_tro, &tro, NULL,
+                                   @"thread_ro") && tro &&
+            RCReadPointer(tro + o->thread_ro_owner, &owner, NULL,
+                          @"thread_ro owner") &&
+            RCReadPointer(tro + o->thread_ro_task, &ownerTask, NULL,
+                          @"thread_ro task") &&
+            RCReadPointer(tro + o->thread_ro_proc, &ownerProc, NULL,
+                          @"thread_ro proc") &&
+            RCRead32(node + o->thread_ctid, &ctid, NULL, @"thread ctid") &&
+            owner == node && ownerTask == selfTask && ownerProc == selfProc;
+        if (valid && ctid == wantedCtid) {
+            *threadOut = node;
+            return YES;
+        }
+        uint64_t next = 0;
+        if (!RCReadPointer(node + chain, &next, NULL, @"thread list next")) break;
+        if (next == node) break;
+        node = next;
+    }
+    if (error) *error = RCError(29, [NSString stringWithFormat:
+        @"thread ctid 0x%x was not found in this task's thread list",
+        wantedCtid]);
+    return NO;
+}
+
+static BOOL RCResolveThreadPortKobject(uint64_t selfTask, uint64_t selfProc,
+                                       mach_port_t name, uint32_t ctidHint,
+                                       uint64_t *threadOut, NSError **error) {
+    const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
+    if (!threadOut) {
+        if (error) *error = RCError(29, @"missing thread output");
+        return NO;
+    }
+    NSError *directError = nil;
+    uint64_t thread = 0;
+    if (RCResolvePortKobject(selfTask, name, &thread, &directError)) {
+        uint64_t tro = 0, owner = 0, ownerTask = 0, ownerProc = 0;
+        uint32_t ctid = 0;
+        BOOL valid = RCReadPointer(thread + o->thread_t_tro, &tro, NULL,
+                                   @"thread_ro") && tro &&
+            RCReadPointer(tro + o->thread_ro_owner, &owner, NULL,
+                          @"thread_ro owner") &&
+            RCReadPointer(tro + o->thread_ro_task, &ownerTask, NULL,
+                          @"thread_ro task") &&
+            RCReadPointer(tro + o->thread_ro_proc, &ownerProc, NULL,
+                          @"thread_ro proc") &&
+            RCRead32(thread + o->thread_ctid, &ctid, NULL, @"thread ctid") &&
+            owner == thread && ownerTask == selfTask && ctid != 0 &&
+            (!ctidHint || ctid == ctidHint);
+        (void)ownerProc;
+        if (valid) {
+            RCLog(NULL, @"RC DUO THREAD RESOLVE mode=ipc ctid=0x%x", ctid);
+            *threadOut = thread;
+            return YES;
+        }
+        directError = RCError(29,
+            @"port kobject was not a live thread of this task");
+    }
+    uint64_t fallback = 0;
+    if (ctidHint &&
+        RCResolveOwnThreadByCtid(selfTask, selfProc, ctidHint, &fallback,
+                                 error)) {
+        RCLog(NULL,
+            @"RC DUO THREAD RESOLVE mode=thread-list ctid=0x%x thread=0x%016llx",
+            ctidHint, fallback);
+        *threadOut = fallback;
+        return YES;
+    }
+    if (error && !*error) *error = directError ?: RCError(29,
+        @"thread port was not resolvable");
+    return NO;
+}
+
 static mach_port_t RCCreateExceptionPort(NSError **error) {
     mach_port_options_t options = {0};
     options.flags = MPO_INSERT_SEND_RIGHT | MPO_EXCEPTION_PORT;
@@ -1017,7 +1156,9 @@ static BOOL RCSetExceptionPortWithTRODance(
         goto cleanup;
     }
     readSessionOpen = YES;
-    if (!RCResolvePortKobject(selfTask, helperMach, &helperThread, error))
+    if (!RCResolveThreadPortKobject(selfTask, 0, helperMach,
+                                    RCPthreadCtid(helperPthread),
+                                    &helperThread, error))
         goto cleanup;
     if (!RCReadSessionEnd(error, @"TRO helper resolution")) goto cleanup;
     readSessionOpen = NO;
@@ -1117,7 +1258,10 @@ static BOOL RCSetExceptionPortWithTRODance(
         goto cleanup;
     }
     readSessionOpen = YES;
-    if (!RCResolvePortKobject(selfTask, wakeMach, &wakeThread, error) ||
+    if (!RCResolveThreadPortKobject(selfTask, 0, wakeMach,
+            atomic_load_explicit(&wakeContext->ctid,
+                                 memory_order_acquire),
+            &wakeThread, error) ||
         !RCRead32(wakeThread + o->thread_ctid, &ownerCtid, error,
                   @"dedicated mutex-wake owner ctid") ||
         !RCRead64(dummyThread + o->thread_mutex_lck_mtx_data,
@@ -1614,8 +1758,9 @@ static BOOL RCPreparePACSigner(uint64_t selfTask,
         if (error) *error = RCError(34, @"PAC helper thread_create failed");
         return NO;
     }
-    if (!RCResolvePortKobject(selfTask, signer->thread,
-                              &signer->kernelThread, error)) {
+    if (!RCResolveThreadPortKobject(selfTask, 0, signer->thread,
+                                     RCMachThreadCtid(signer->thread),
+                                     &signer->kernelThread, error)) {
         return NO;
     }
     signer->exceptionPort = RCCreateExceptionPort(error);
@@ -1766,6 +1911,10 @@ static uint64_t RCBlendDiscriminator(uint32_t flags, uint64_t discriminator) {
 
 static void *RCDuoCooperativePACThread(void *rawContext) {
     RCDuoCoopPACContext *context = rawContext;
+    uint64_t selfTid = 0;
+    if (pthread_threadid_np(NULL, &selfTid) == 0 && selfTid)
+        atomic_store_explicit(&context->ctid, (uint32_t)selfTid,
+                              memory_order_relaxed);
     atomic_store_explicit(&context->threadPort, mach_thread_self(),
                           memory_order_relaxed);
     atomic_store_explicit(&context->phase, 1, memory_order_release);
@@ -1848,8 +1997,10 @@ static BOOL RCPrepareCooperativePACSigner(uint64_t selfTask,
             @"cooperative signer thread did not publish its port");
         return NO;
     }
-    if (!RCResolvePortKobject(selfTask, signer->thread,
-                              &signer->kernelThread, error)) return NO;
+    if (!RCResolveThreadPortKobject(selfTask, 0, signer->thread,
+            atomic_load_explicit(&signer->cooperative->ctid,
+                                 memory_order_acquire),
+            &signer->kernelThread, error)) return NO;
     uint64_t originalRopKey = 0;
     uint64_t verifiedRopKey = 0, verifiedJopKey = 0;
     if (!RCRead64(signer->kernelThread + o->thread_rop_pid,
@@ -2325,6 +2476,24 @@ static BOOL RCDuoRunOverlay(
         memcpy(table + length, gRCDuoExtraArg, extraLength);
         length += extraLength;
     }
+    size_t offsetWakeURL = 0;
+    if (gRCDuoExtraAction == 1) {
+        const char *wakeURL = "tatott://wake";
+        size_t wakeLength = strlen(wakeURL) + 1;
+        if (length + wakeLength > sizeof(table)) return NO;
+        offsetWakeURL = length;
+        memcpy(table + length, wakeURL, wakeLength);
+        length += wakeLength;
+    }
+    size_t offsetHookSelector = 0;
+    if (gRCDuoExtraAction == 3 && offsetExtra > 0) {
+        const char *hookSelector = "_handleNewDomainData:";
+        size_t hookLength = strlen(hookSelector) + 1;
+        if (length + hookLength > sizeof(table)) return NO;
+        offsetHookSelector = length;
+        memcpy(table + length, hookSelector, hookLength);
+        length += hookLength;
+    }
 
     uint64_t result = 0;
     uint64_t arguments[8] = {0};
@@ -2377,6 +2546,52 @@ static BOOL RCDuoRunOverlay(
                 &openResult, logger, error)) return NO;
         RCLog(logger, @"RC DUO ACTION openApp result=%llu",
               (unsigned long long)openResult);
+        // openApplicationWithBundleID: 在 iOS 27 的 SpringBoard 里固定返回 0。
+        // 改用 URL scheme：先 respondsToSelector: 确认再调用 openURL:，不猜。
+        uint64_t wakeURLString = 0;
+        uint64_t urlClass = RCDuoClass(signer, "NSURL");
+        NSError *wakeError = nil;
+        BOOL haveURL = urlClass && offsetWakeURL &&
+            RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive, objcMsgSend, urlClass,
+                "URLWithString:", 1, buffer + offsetWakeURL, 0, 0, 0,
+                &wakeURLString, logger, &wakeError) && wakeURLString;
+        if (!haveURL) {
+            RCLog(logger, @"RC DUO ACTION openURL unavailable");
+        } else {
+            uint64_t wsAnswered = 0, wsOpened = 0;
+            if (RCDuoRemoteMessage(signer, targetThread,
+                    targetOriginalOptions, exceptionPort, pending,
+                    pendingActive, objcMsgSend, ws, "respondsToSelector:", 1,
+                    RCDuoSelector(signer, "openURL:"), 0, 0, 0, &wsAnswered,
+                    logger, &wakeError) && wsAnswered &&
+                RCDuoRemoteMessage(signer, targetThread,
+                    targetOriginalOptions, exceptionPort, pending,
+                    pendingActive, objcMsgSend, ws, "openURL:", 1,
+                    wakeURLString, 0, 0, 0, &wsOpened, logger, &wakeError)) {
+                RCLog(logger, @"RC DUO ACTION wsOpenURL result=%llu",
+                      (unsigned long long)wsOpened);
+            }
+            uint64_t sharedApp = 0, appAnswered = 0, appOpened = 0;
+            if (RCDuoRemoteMessage(signer, targetThread,
+                    targetOriginalOptions, exceptionPort, pending,
+                    pendingActive, objcMsgSend, appClass, "sharedApplication",
+                    0, 0, 0, 0, 0, &sharedApp, logger, &wakeError) &&
+                sharedApp &&
+                RCDuoRemoteMessage(signer, targetThread,
+                    targetOriginalOptions, exceptionPort, pending,
+                    pendingActive, objcMsgSend, sharedApp,
+                    "respondsToSelector:", 1,
+                    RCDuoSelector(signer, "openURL:"), 0, 0, 0, &appAnswered,
+                    logger, &wakeError) && appAnswered &&
+                RCDuoRemoteMessage(signer, targetThread,
+                    targetOriginalOptions, exceptionPort, pending,
+                    pendingActive, objcMsgSend, sharedApp, "openURL:", 1,
+                    wakeURLString, 0, 0, 0, &appOpened, logger, &wakeError)) {
+                RCLog(logger, @"RC DUO ACTION appOpenURL result=%llu",
+                      (unsigned long long)appOpened);
+            }
+        }
     }
     if (gRCDuoExtraAction == 2 && offsetExtra > 0) {
         void *imageSym = dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage");
@@ -2411,13 +2626,99 @@ static BOOL RCDuoRunOverlay(
         RCLog(logger, @"RC DUO ACTION screenshot written=%llu",
               (unsigned long long)written);
     }
-    if (gRCDuoExtraAction == 3) {
-        // 已禁用：本地 sel_registerName 得到的 selector 不在共享缓存里，换算后是
-        // 垃圾指针；且 method_setImplementation 写入的 IMP 未按 arm64e 签名，
-        // objc_msgSend 认证会失败 → 曾导致 SpringBoard 崩溃/内核 panic 重启。
-        if (error) *error = RCError(172,
-            @"hideIndicator disabled (unsafe selector/IMP on arm64e)");
-        return NO;
+    if (gRCDuoExtraAction == 3 && offsetExtra > 0 && offsetHookSelector > 0) {
+        // 安全版：selector 在 SpringBoard 里远程 sel_registerName 注册（本地
+        // sel_registerName 得到的堆内 selector 换个 slide 就是垃圾）；IMP 用
+        // 目标线程的 PAC A-key、modifier=0 重新签名（等价 ptrauth_key_function_pointer），
+        // 与 objc_msgSend 的认证约定一致。每一步都先在目标里查，查不到就退出。
+        void *getClassFn = dlsym(RTLD_DEFAULT, "objc_getClass");
+        void *registerSelFn = dlsym(RTLD_DEFAULT, "sel_registerName");
+        void *getMethodFn = dlsym(RTLD_DEFAULT, "class_getInstanceMethod");
+        void *getImpFn = dlsym(RTLD_DEFAULT, "method_getImplementation");
+        void *setImpFn = dlsym(RTLD_DEFAULT, "method_setImplementation");
+        void *getpidFn = dlsym(RTLD_DEFAULT, "getpid");
+        if (!getClassFn || !registerSelFn || !getMethodFn || !getImpFn ||
+            !setImpFn || !getpidFn) {
+            if (error) *error = RCError(173,
+                @"hideIndicator objc entry points unavailable");
+            return NO;
+        }
+        uint64_t remoteClass = 0, remoteSelector = 0, method = 0, oldImp = 0;
+        arguments[0] = buffer + offsetExtra;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)getClassFn, arguments, 1, NULL, 0,
+                &remoteClass, logger, error, @"objc_getClass")) return NO;
+        if (!remoteClass) {
+            RCLog(logger, @"RC DUO ACTION hideIndicator class=missing");
+            if (error) *error = RCError(173,
+                @"indicator class was not present in SpringBoard");
+            return NO;
+        }
+        arguments[0] = buffer + offsetHookSelector;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)registerSelFn, arguments, 1, NULL, 0,
+                &remoteSelector, logger, error, @"sel_registerName")
+            || !remoteSelector) {
+            if (error && !*error) *error = RCError(173,
+                @"indicator selector could not be registered in SpringBoard");
+            return NO;
+        }
+        arguments[0] = remoteClass;
+        arguments[1] = remoteSelector;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)getMethodFn, arguments, 2, NULL, 0,
+                &method, logger, error, @"class_getInstanceMethod")
+            || !method) {
+            RCLog(logger, @"RC DUO ACTION hideIndicator method=missing");
+            if (error && !*error) *error = RCError(173,
+                @"indicator method was not present");
+            return NO;
+        }
+        arguments[0] = method;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)getImpFn, arguments, 1, NULL, 0,
+                &oldImp, logger, error,
+                @"method_getImplementation(old)")) return NO;
+        uint64_t targetGetpid = 0;
+        if (!RCDuoTranslateSharedCacheAddress(signer,
+                (uint64_t)(uintptr_t)getpidFn, YES, &targetGetpid,
+                error, @"getpid")) return NO;
+        uint64_t signedReplacement = 0, signedSelector = 0;
+        if (!RCExecutePACSigner(signer, targetGetpid, 0, remoteSelector, 0,
+                &signedReplacement, &signedSelector, error)) {
+            RCLog(logger, @"RC DUO ACTION hideIndicator sign=failed");
+            return NO;
+        }
+        (void)signedSelector;
+        uint64_t previousImp = 0;
+        arguments[0] = method;
+        arguments[1] = signedReplacement;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)setImpFn, arguments, 2, NULL, 0,
+                &previousImp, logger, error,
+                @"method_setImplementation")) return NO;
+        uint64_t readback = 0;
+        arguments[0] = method;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)getImpFn, arguments, 1, NULL, 0,
+                &readback, logger, error,
+                @"method_getImplementation(new)")) return NO;
+        BOOL installed = readback == signedReplacement;
+        RCLog(logger,
+            @"RC DUO ACTION hideIndicator class=0x%016llx method=0x%016llx oldImp=0x%016llx previous=0x%016llx newImp=0x%016llx readback=0x%016llx ok=%d",
+            remoteClass, method, oldImp, previousImp, signedReplacement,
+            readback, installed);
+        if (!installed) {
+            if (error) *error = RCError(173,
+                @"hideIndicator IMP readback mismatch");
+            return NO;
+        }
     }
     if (gRCDuoExtraAction != 0) {
         return YES;
@@ -2797,8 +3098,9 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
     }
     selfThreadMach = mach_thread_self();
     if (!MACH_PORT_VALID(selfThreadMach) ||
-        !RCResolvePortKobject(selfTask, selfThreadMach, &selfThread,
-                              &operationError)) goto cleanup;
+        !RCResolveThreadPortKobject(selfTask, selfProc, selfThreadMach,
+                                    RCCurrentThreadCtid(), &selfThread,
+                                    &operationError)) goto cleanup;
 
     if (RCDemoPIDForName("SpringBoard") != springBoardPID) {
         operationError = RCError(40,
@@ -2942,9 +3244,10 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
         NSError *candidateError = nil;
         kr = thread_create(mach_task_self(), &candidateMach[candidate]);
         BOOL resolved = kr == KERN_SUCCESS &&
-            RCResolvePortKobject(selfTask, candidateMach[candidate],
-                                 &candidateThread[candidate],
-                                 &candidateError) &&
+            RCResolveThreadPortKobject(selfTask, selfProc,
+                candidateMach[candidate],
+                RCMachThreadCtid(candidateMach[candidate]),
+                &candidateThread[candidate], &candidateError) &&
             RCReadPointer(candidateThread[candidate] + o->thread_t_tro,
                           &candidateTro[candidate],
                           &candidateError, @"dummy thread_ro");
