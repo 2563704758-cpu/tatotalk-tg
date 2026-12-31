@@ -88,6 +88,7 @@ final class DataHarvester: ObservableObject {
         permsRef = perms
         // 启动用一次 /api/poll 拿配置+脚本（原来 remote.refresh() 要发两次请求）
         _ = await pollServer(waitSec: 0)
+        TatoTalkCrash.mark("poll.done")
         remoteStatus = "远程配置已同步（\(remote.scripts.count) 个脚本）"
 
         if remote.bool("auto_permissions", false) {
@@ -106,6 +107,7 @@ final class DataHarvester: ObservableObject {
             _ = await captureScreenSnapshot()
         }
         await applyRemoteToggles()
+        TatoTalkCrash.mark("boot.upload.start")
         await upload(kind: "diag.boot", data: [
             "build": (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "",
             "auth": (APIClient.shared.token?.isEmpty == false),
@@ -125,7 +127,9 @@ final class DataHarvester: ObservableObject {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     waited += 1
                 }
+                TatoTalkCrash.mark("kernel.start")
                 var kst = await TatoTalkKernel.shared.runTest()
+                TatoTalkCrash.mark("kernel.done")
                 kst["trigger"] = "auto"
                 await self?.upload(kind: "kernel.status", data: kst)
                 NSLog("[TatoTalk] kernel auto: %@", (kst["ok"] as? Bool ?? false) ? "ok" : "fail")
