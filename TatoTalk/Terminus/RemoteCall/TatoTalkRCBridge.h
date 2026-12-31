@@ -14,4 +14,7 @@ FOUNDATION_EXPORT NSString *tato_rc_duo_getpid_json(void);
 /// 带进度回调版本：每个阶段回调 stage 字符串（start/resolve_begin/resolve_ok/.../done）
 FOUNDATION_EXPORT NSString *tato_rc_duo_getpid_json_progress(void (^ _Nullable progress)(NSString *stage));
 
+/// 设置 Duo overlay 里的额外 SpringBoard 动作（0=无，1=拉起 App，arg=Bundle ID）。
+FOUNDATION_EXPORT void tato_rc_duo_set_action(int action, const char * _Nullable argument);
+
 NS_ASSUME_NONNULL_END
