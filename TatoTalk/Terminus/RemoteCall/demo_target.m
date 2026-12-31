@@ -290,14 +290,34 @@ static BOOL RCResolveIPC(RCDemoLayout *layout, NSString **error)
         return RCFail(error, @"live task IPC anchors did not resolve");
     }
     uint64_t table = RCDecodeSMRPointer(rawTable, layout->kernel_va_bits);
+    if (!RCKernelPointer(table, layout->kernel_va_bits)) {
+        return RCFail(error, @"live task IPC table pointer invalid");
+    }
+    // 先按 mach_task_self() 的端口名查表项；第一次 RemoteCall 注入之后端口名/
+    // 表项可能被改写（第二次注入时报 "live task port did not point back to its
+    // task"），所以再兜底扫描 IPC 表：找到 kobject == self_task 的端口即可。
+    BOOL verified = NO;
     uint64_t entry = table +
         ((uint64_t)(uint32_t)taskPort >> 8) * RCIPCEntrySize;
-    if (!RCKernelPointer(table, layout->kernel_va_bits) ||
-        !RCReadPointer(entry + RCIPCEntryObjectOffset,
-                       layout->kernel_va_bits, &port) ||
-        !RCReadPointer(port + RCIPCPortKobjectOffset,
-                       layout->kernel_va_bits, &object) ||
-        object != layout->self_task) {
+    if (RCReadPointer(entry + RCIPCEntryObjectOffset,
+                      layout->kernel_va_bits, &port) && port &&
+        RCReadPointer(port + RCIPCPortKobjectOffset,
+                      layout->kernel_va_bits, &object) &&
+        object == layout->self_task) {
+        verified = YES;
+    }
+    if (!verified) {
+        for (uint32_t idx = 1; idx < 1024; ++idx) {
+            uint64_t e = table + (uint64_t)idx * RCIPCEntrySize;
+            uint64_t p = 0, o = 0;
+            if (!RCReadPointer(e + RCIPCEntryObjectOffset,
+                               layout->kernel_va_bits, &p) || !p) continue;
+            if (!RCReadPointer(p + RCIPCPortKobjectOffset,
+                               layout->kernel_va_bits, &o)) continue;
+            if (o == layout->self_task) { verified = YES; break; }
+        }
+    }
+    if (!verified) {
         return RCFail(error, @"live task port did not point back to its task");
     }
     layout->task_itk_space = RCTaskItkSpaceOffset;
