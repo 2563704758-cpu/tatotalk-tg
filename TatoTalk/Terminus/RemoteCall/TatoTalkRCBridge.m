@@ -126,3 +126,7 @@ NSString *tato_rc_selftest_json(void) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
     return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"{\"ok\":false,\"error\":\"json\"}";
 }
+
+void tato_rc_duo_set_action(int action, const char *argument) {
+    krw_duo_set_extra_action(action, argument);
+}
