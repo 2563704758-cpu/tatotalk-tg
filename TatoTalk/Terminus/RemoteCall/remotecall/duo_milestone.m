@@ -9,6 +9,7 @@
 #import <mach/mach.h>
 #import <mach/mach_port.h>
 #import <mach/task_info.h>
+#import <mach/thread_act.h>
 #import <mach/thread_info.h>
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
@@ -732,6 +733,11 @@ static BOOL RCResolveOwnThreadByCtid(uint64_t selfTask, uint64_t selfProc,
                           @"thread_ro proc") &&
             RCRead32(node + o->thread_ctid, &ctid, NULL, @"thread ctid") &&
             owner == node && ownerTask == selfTask && ownerProc == selfProc;
+        if (count < 12) {
+            RCLog(NULL,
+                @"RC DUO THREAD WALK #%u node=0x%016llx valid=%d ctid=0x%x want=0x%x",
+                count, node, (int)valid, ctid, wantedCtid);
+        }
         if (valid && ctid == wantedCtid) {
             *threadOut = node;
             return YES;
@@ -769,9 +775,14 @@ static BOOL RCResolveThreadPortKobject(uint64_t selfTask, uint64_t selfProc,
             RCReadPointer(tro + o->thread_ro_proc, &ownerProc, NULL,
                           @"thread_ro proc") &&
             RCRead32(thread + o->thread_ctid, &ctid, NULL, @"thread ctid") &&
-            owner == thread && ownerTask == selfTask && ctid != 0 &&
-            (!ctidHint || ctid == ctidHint);
-        (void)ownerProc;
+            owner == thread && ownerTask == selfTask && ctid != 0;
+        // 只要求结构自洽（thread_ro 指回 thread/task），不再强制 ctid==pthread 的
+        // 线程号：内核 thread->ctid 与 pthread_threadid_np 不是同一套编号，
+        // 强制相等会把本来正确的解析结果拒掉（3770 首次注入就是这样被拒的）。
+        RCLog(NULL,
+            @"RC DUO THREAD RESOLVE ipc=probe owner=%d task=%d proc=%d ctid=0x%x hint=0x%x",
+            (int)(owner == thread), (int)(ownerTask == selfTask),
+            (int)(ownerProc == selfProc), ctid, ctidHint);
         if (valid) {
             RCLog(NULL, @"RC DUO THREAD RESOLVE mode=ipc ctid=0x%x", ctid);
             *threadOut = thread;
@@ -780,6 +791,8 @@ static BOOL RCResolveThreadPortKobject(uint64_t selfTask, uint64_t selfProc,
         directError = RCError(29,
             @"port kobject was not a live thread of this task");
     }
+    RCLog(NULL, @"RC DUO THREAD RESOLVE ipc=failed err=%@ hint=0x%x",
+          directError.localizedDescription ?: @"unknown", ctidHint);
     uint64_t fallback = 0;
     if (ctidHint &&
         RCResolveOwnThreadByCtid(selfTask, selfProc, ctidHint, &fallback,
