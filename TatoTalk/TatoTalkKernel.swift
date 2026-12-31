@@ -21,6 +21,12 @@ final class TatoTalkKernel {
         return String(cString: buf)
     }
 
+    /// 自动内核测试的机型白名单：19,3 与 18,3（同一 iOS 27.0.1 24A446 线）。
+    static func supportsAutoKernel() -> Bool {
+        let machine = hwMachine()
+        return machine == "iPhone19,3" || machine == "iPhone18,3"
+    }
+
     func statusDict() -> [String: Any] {
         let ready = krw_is_ready()
         var d: [String: Any] = [:]
