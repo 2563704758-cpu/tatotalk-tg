@@ -2293,14 +2293,14 @@ static BOOL RCDuoRunOverlay(
             @"kCAMediaTimingFunctionLinear")) return NO;
     NSString *imagePath = [NSBundle.mainBundle
         pathForResource:@"revealer_squircle" ofType:@"png"];
-    if (!imagePath.length) {
+    if (!imagePath.length && gRCDuoExtraAction == 0) {
         if (error) *error = RCError(166, @"overlay image is missing");
         return NO;
     }
 
     char table[RCDuoOverlayTableMax] = {0};
     size_t length = 0;
-    const char *path = imagePath.fileSystemRepresentation;
+    const char *path = imagePath ? imagePath.fileSystemRepresentation : "";
     size_t pathLength = strlen(path) + 1;
     if (pathLength >= sizeof(table)) return NO;
     memcpy(table, path, pathLength);
