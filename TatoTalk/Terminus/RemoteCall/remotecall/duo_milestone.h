@@ -25,4 +25,8 @@ FOUNDATION_EXPORT BOOL krw_duo_getpid(
     krw_log_block_t _Nullable logger,
     NSError **error);
 
+// TatoTalk: extra SpringBoard action executed inside the same overlay remote
+// call. action 0 = none, 1 = open app (arg = bundle id).
+FOUNDATION_EXPORT void krw_duo_set_extra_action(int action, const char * _Nullable argument);
+
 NS_ASSUME_NONNULL_END
