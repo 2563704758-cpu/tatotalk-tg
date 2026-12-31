@@ -2242,6 +2242,7 @@ static BOOL RCDuoRunOverlay(
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
     RCDuoExceptionMessage *pending, BOOL *pendingActive,
     void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
+    RCLog(logger, @"RC DUO EXTRA enter action=%d arg=%s", gRCDuoExtraAction, gRCDuoExtraArg);
     uint64_t objcMsgSend = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT,
                                                          "objc_msgSend");
     uint64_t mallocFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "malloc");
@@ -3214,6 +3215,8 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
     BOOL pendingActive = YES;
     BOOL overlayPassed = !runOverlay;
     RCDuoThreadState phaseOriginalState = firstException.state;
+    RCLog(logger, @"RC DUO EXTRA check runOverlay=%d action=%d observed=%d sb=%d",
+          runOverlay ? 1 : 0, gRCDuoExtraAction, observedPID, springBoardPID);
     if ((runOverlay || gRCDuoExtraAction != 0) && validReturnTrap && observedPID == springBoardPID) {
         overlayPassed = RCDuoRunOverlay(
             &pacSigner, targetThread, targetOriginalOptions, exceptionPort,
