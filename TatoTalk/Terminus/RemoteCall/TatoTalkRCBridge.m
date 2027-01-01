@@ -9,6 +9,8 @@
 #import <objc/runtime.h>
 #import <ptrauth.h>
 #import <unistd.h>
+#import <signal.h>
+#import <setjmp.h>
 
 /*
  * 自检：在本进程里用 objc 的 arm64e 函数指针约定（key=A, modifier=0）签名一个 IMP，
@@ -27,31 +29,49 @@
 }
 @end
 
-static uint32_t TatoIMPAuthProbeReplacement(id self, SEL _cmd) {
-    (void)self;
-    (void)_cmd;
-    return [TatoIMPAuthProbe tatoProbeExpected];
+static sigjmp_buf tatoProbeJumpBuffer;
+
+static void tatoProbeSignalHandler(int signalNumber) {
+    (void)signalNumber;
+    siglongjmp(tatoProbeJumpBuffer, 1);
 }
 
+/*
+ * 不再自己签 IMP：3776 实测 ptrauth_sign_unauthenticated(key_function_pointer, 0)
+ * 的 IMP 被 method_setImplementation 塞进去后，[probe tatoProbeValue] 直接崩，
+ * 说明 iOS 27 的 objc 方法 IMP 认证约定和这个写法不一致（把整个 App 崩掉了）。
+ * 现在改成借用 -[NSObject init] 的 IMP（只返回 self，运行时自己签好的名），
+ * 并且用 SIGSEGV/SIGBUS handler 兜住，万一还是崩也只是自检返回负值，不会杀掉 App。
+ */
 int tato_imp_auth_selftest(void) {
     Class cls = objc_getClass("TatoIMPAuthProbe");
     if (!cls) return -1;
     Method method = class_getInstanceMethod(cls, sel_registerName("tatoProbeValue"));
     if (!method) return -2;
-    uint32_t expected = [TatoIMPAuthProbe tatoProbeExpected];
-    IMP replacement = (IMP)ptrauth_sign_unauthenticated(
-        (void *)&TatoIMPAuthProbeReplacement,
-        ptrauth_key_function_pointer, 0);
-    IMP original = method_setImplementation(method, replacement);
+    Class nsObjectClass = objc_getClass("NSObject");
+    Method initMethod = nsObjectClass ?
+        class_getInstanceMethod(nsObjectClass, sel_registerName("init")) : NULL;
+    if (!initMethod) return -3;
+    IMP replacement = method_getImplementation(initMethod);
+    if (!replacement) return -4;
     TatoIMPAuthProbe *probe = [[TatoIMPAuthProbe alloc] init];
-    uint32_t got = 0;
-    @try {
-        got = [probe tatoProbeValue];
-    } @catch (NSException *e) {
-        got = 0;
+    struct sigaction guard = {0}, previousSegv = {0}, previousBus = {0};
+    guard.sa_handler = tatoProbeSignalHandler;
+    sigemptyset(&guard.sa_mask);
+    sigaction(SIGSEGV, &guard, &previousSegv);
+    sigaction(SIGBUS, &guard, &previousBus);
+    IMP original = method_setImplementation(method, replacement);
+    int result = 0;
+    if (sigsetjmp(tatoProbeJumpBuffer, 1) == 0) {
+        uint32_t got = [probe tatoProbeValue];
+        result = (got == (uint32_t)(uintptr_t)probe) ? 1 : 0;
+    } else {
+        result = -5;   // 调用陷阱被信号捕获：说明 IMP 认证约定仍然不对
     }
     method_setImplementation(method, original);
-    return (got == expected && expected != 0) ? 1 : 0;
+    sigaction(SIGSEGV, &previousSegv, NULL);
+    sigaction(SIGBUS, &previousBus, NULL);
+    return result;
 }
 
 static NSString *tato_rc_duo_getpid_impl(void (^ _Nullable progress)(NSString *stage)) {
