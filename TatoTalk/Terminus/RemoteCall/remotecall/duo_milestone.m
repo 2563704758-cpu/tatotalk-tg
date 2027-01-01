@@ -2673,11 +2673,19 @@ static BOOL RCDuoRunOverlay(
               urlWithStringSel, openURLSel);
         uint64_t wakeURLString = 0;
         uint64_t urlClass = RCDuoClass(signer, "NSURL");
+        uint64_t wakeNSString = 0;
+        // +[NSURL URLWithString:] 要的是 NSString 对象，不是 C 字符串；
+        // 3775 传 C 串进去目标线程直接崩（code1=0xdac11a30）。先用
+        // [NSString stringWithUTF8String:] 造好对象再传给 NSURL。
         BOOL haveURL = urlClass && urlWithStringSel &&
+            RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive, objcMsgSend, stringClass,
+                "stringWithUTF8String:", 1, buffer + offsetWakeURL, 0, 0, 0,
+                &wakeNSString, logger, &wakeError) && wakeNSString &&
             RCDuoRemoteMessageSel(signer, targetThread,
                 targetOriginalOptions, exceptionPort, pending, pendingActive,
                 objcMsgSend, urlClass, urlWithStringSel, 1,
-                buffer + offsetWakeURL, 0, 0, 0, &wakeURLString, logger,
+                wakeNSString, 0, 0, 0, &wakeURLString, logger,
                 &wakeError, @"objc:URLWithString:") && wakeURLString;
         if (!haveURL) {
             RCLog(logger, @"RC DUO ACTION openURL unavailable");
