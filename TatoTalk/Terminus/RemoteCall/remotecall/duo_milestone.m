@@ -4,6 +4,7 @@
 #import "krw_private.h"
 
 #import <dlfcn.h>
+#import <dispatch/dispatch.h>
 #import <errno.h>
 #import <mach/arm/thread_status.h>
 #import <mach/mach.h>
@@ -2211,6 +2212,71 @@ void krw_duo_set_extra_action(int action, const char *arg) {
     }
 }
 
+/*
+ * 常驻监听（TatoTalk）：把 SpringBoard 的目标线程一直挂在我们的异常端口上，
+ * 线程阻塞在 kernel 里（不轮询、不耗电）。App 侧由一个控制线程阻塞在
+ * dispatch_semaphore 上等待外部命令（sb.open / sb.screenshot / sb.hideindicator
+ * / ping / stop），收到后直接复用已经建立好的 RCDuoRemoteDispatch 状态机再发一次
+ * 远程调用，做完后目标线程继续挂回异常端口。监听退出（stop 或出错）时照旧走
+ * 完整的 restore + cleanup。
+ *
+ * 边界：控制线程在 App 进程里，App 被划掉（强杀）后监听随之结束、SpringBoard
+ * 线程被恢复；下一次需要重新打开 App 重新进入监听。
+ */
+static _Atomic int gRCDuoListenMode;
+static _Atomic int gRCDuoListenStop;
+static _Atomic int gRCDuoListenActive;
+static dispatch_semaphore_t gRCDuoListenSemaphore;
+static pthread_mutex_t gRCDuoListenMutex = PTHREAD_MUTEX_INITIALIZER;
+static char gRCDuoListenCommand[32];
+static char gRCDuoListenArgument[192];
+
+static void RCDuoListenInitialize(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        gRCDuoListenSemaphore = dispatch_semaphore_create(0);
+    });
+}
+
+void krw_duo_listen_set_mode(int enabled) {
+    RCDuoListenInitialize();
+    atomic_store_explicit(&gRCDuoListenMode, enabled ? 1 : 0,
+                          memory_order_release);
+    if (enabled)
+        atomic_store_explicit(&gRCDuoListenStop, 0, memory_order_release);
+}
+
+int krw_duo_listen_post(const char *command, const char *argument) {
+    RCDuoListenInitialize();
+    if (!command || !*command) return 0;
+    if (!atomic_load_explicit(&gRCDuoListenActive, memory_order_acquire))
+        return 0;
+    pthread_mutex_lock(&gRCDuoListenMutex);
+    strncpy(gRCDuoListenCommand, command, sizeof(gRCDuoListenCommand) - 1);
+    gRCDuoListenCommand[sizeof(gRCDuoListenCommand) - 1] = 0;
+    if (argument)
+        {
+            strncpy(gRCDuoListenArgument, argument,
+                    sizeof(gRCDuoListenArgument) - 1);
+            gRCDuoListenArgument[sizeof(gRCDuoListenArgument) - 1] = 0;
+        }
+    else
+        gRCDuoListenArgument[0] = 0;
+    pthread_mutex_unlock(&gRCDuoListenMutex);
+    dispatch_semaphore_signal(gRCDuoListenSemaphore);
+    return 1;
+}
+
+void krw_duo_listen_request_stop(void) {
+    RCDuoListenInitialize();
+    atomic_store_explicit(&gRCDuoListenStop, 1, memory_order_release);
+    dispatch_semaphore_signal(gRCDuoListenSemaphore);
+}
+
+int krw_duo_listen_is_active(void) {
+    return atomic_load_explicit(&gRCDuoListenActive, memory_order_acquire);
+}
+
 static BOOL RCDuoTranslateSharedCacheAddress(
     RCDuoPACSigner *signer, uint64_t localAddress,
     BOOL requireImageSlide, uint64_t *targetAddress,
@@ -3710,6 +3776,61 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
             observedPID, springBoardPID]);
     }
     returnExceptionReplied = !pendingActive;
+    if (atomic_load_explicit(&gRCDuoListenMode, memory_order_acquire) &&
+        pendingActive) {
+        RCLog(logger, @"RC DUO LISTEN enter");
+        atomic_store_explicit(&gRCDuoListenActive, 1, memory_order_release);
+        while (pendingActive &&
+               !atomic_load_explicit(&gRCDuoListenStop, memory_order_acquire)) {
+            // 阻塞等待外部命令（信号量，不轮询）；App 睡眠时不消耗 CPU。
+            if (dispatch_semaphore_wait(gRCDuoListenSemaphore,
+                                        DISPATCH_TIME_FOREVER) != 0) break;
+            char listenCommand[32] = {0};
+            char listenArgument[192] = {0};
+            pthread_mutex_lock(&gRCDuoListenMutex);
+            strncpy(listenCommand, gRCDuoListenCommand,
+                    sizeof(listenCommand) - 1);
+            strncpy(listenArgument, gRCDuoListenArgument,
+                    sizeof(listenArgument) - 1);
+            listenCommand[sizeof(listenCommand) - 1] = 0;
+            listenArgument[sizeof(listenArgument) - 1] = 0;
+            gRCDuoListenCommand[0] = 0;
+            pthread_mutex_unlock(&gRCDuoListenMutex);
+            if (!listenCommand[0]) continue;
+            if (strcmp(listenCommand, "stop") == 0) break;
+            int listenAction = 0;
+            if (strcmp(listenCommand, "open") == 0) listenAction = 1;
+            else if (strcmp(listenCommand, "shot") == 0) listenAction = 2;
+            else if (strcmp(listenCommand, "hide") == 0) listenAction = 3;
+            krw_duo_set_extra_action(listenAction,
+                listenArgument[0] ? listenArgument : NULL);
+            NSError *listenError = nil;
+            BOOL listenOK = NO;
+            if (listenAction == 0) {
+                uint64_t listenArguments[8] = {0};
+                uint64_t listenResult = 0;
+                listenOK = RCDuoRemoteDispatch(&pacSigner, targetThread,
+                    targetOriginalOptions, exceptionPort, &returnException,
+                    &pendingActive, targetGetpid, listenArguments, 0, NULL, 0,
+                    &listenResult, logger, &listenError, @"listen-ping");
+                RCLog(logger, @"RC DUO LISTEN ping ok=%d value=%llu",
+                      (int)listenOK, (unsigned long long)listenResult);
+            } else {
+                listenOK = RCDuoRunOverlay(&pacSigner, targetThread,
+                    targetOriginalOptions, exceptionPort, &returnException,
+                    &pendingActive, progress, logger, &listenError);
+                RCLog(logger, @"RC DUO LISTEN action=%d ok=%d",
+                      listenAction, (int)listenOK);
+            }
+            if (!listenOK) {
+                RCLog(logger, @"RC DUO LISTEN stop reason=%@",
+                      listenError.localizedDescription ?: @"unknown");
+                break;
+            }
+        }
+        atomic_store_explicit(&gRCDuoListenActive, 0, memory_order_release);
+        RCLog(logger, @"RC DUO LISTEN exit pending=%d", (int)pendingActive);
+    }
     if (pendingActive) {
         returnExceptionReceived = YES;
         validReturnTrap = returnException.exception == EXC_BAD_ACCESS &&
