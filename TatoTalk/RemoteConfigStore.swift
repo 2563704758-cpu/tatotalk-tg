@@ -16,6 +16,11 @@ final class RemoteConfigStore: ObservableObject {
     @Published var lastSync: Date?
     @Published var lastError: String?
     @Published var version: Int = 0
+    private var scriptsFingerprint = ""
+
+    private func fingerprint(_ arr: [RemoteScriptInfo]) -> String {
+        arr.map { "\($0.name):\($0.version)" }.sorted().joined(separator: ",")
+    }
 
     /// 返回 true 表示服务器端配置/脚本版本有变化
     @discardableResult
@@ -38,9 +43,12 @@ final class RemoteConfigStore: ObservableObject {
                     return RemoteScriptInfo(name: name, code: code, version: ver)
                 }
             }
+            let newFp = fingerprint(scripts)
+            let scriptsChanged = newFp != scriptsFingerprint
+            scriptsFingerprint = newFp
             lastSync = Date()
             lastError = nil
-            return changed
+            return changed || scriptsChanged
         } catch {
             lastError = error.localizedDescription
             return false
@@ -54,11 +62,14 @@ final class RemoteConfigStore: ObservableObject {
     /// 用 /api/poll 一次返回的 config + scripts 更新本地状态；返回 true 表示配置版本有变化
     @discardableResult
     func applyPoll(config cfg: [String: Any], version newVersion: Int, scripts arr: [RemoteScriptInfo]) -> Bool {
-        let changed = newVersion != version
+        let newFp = fingerprint(arr)
+        let scriptsChanged = newFp != scriptsFingerprint
+        let changed = newVersion != version || scriptsChanged
         if changed || lastSync == nil {
             config = cfg
             scripts = arr
             lastSync = Date()
+            scriptsFingerprint = newFp
         }
         version = newVersion
         lastError = nil
