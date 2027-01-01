@@ -2340,6 +2340,25 @@ static uint64_t RCDuoSelector(RCDuoPACSigner *signer, const char *name) {
     return target;
 }
 
+static BOOL RCDuoRemoteMessageSel(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    uint64_t objcMsgSend, uint64_t receiver, uint64_t selector,
+    NSUInteger argumentCount, uint64_t a1, uint64_t a2, uint64_t a3,
+    uint64_t a4, uint64_t *result, krw_log_block_t logger,
+    NSError **error, NSString *label) {
+    if (!selector) {
+        if (error) *error = RCError(165, @"sender selector was unavailable");
+        return NO;
+    }
+    uint64_t arguments[6] = { receiver, selector, a1, a2, a3, a4 };
+    return RCDuoRemoteDispatch(
+        signer, targetThread, targetOriginalOptions, exceptionPort,
+        pending, pendingActive, objcMsgSend, arguments, 2 + argumentCount,
+        NULL, 0, result, logger, error, label);
+}
+
 static BOOL RCDuoRemoteMessage(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
@@ -2348,19 +2367,39 @@ static BOOL RCDuoRemoteMessage(
     NSUInteger argumentCount, uint64_t a1, uint64_t a2, uint64_t a3,
     uint64_t a4, uint64_t *result, krw_log_block_t logger,
     NSError **error) {
-    uint64_t arguments[6] = {
-        receiver, RCDuoSelector(signer, selector), a1, a2, a3, a4,
-    };
-    if (!arguments[1]) {
+    uint64_t resolved = RCDuoSelector(signer, selector);
+    if (!resolved) {
         if (error) *error = RCError(165, [NSString stringWithFormat:
             @"selector translation failed for %s", selector]);
         return NO;
     }
-    return RCDuoRemoteDispatch(
-        signer, targetThread, targetOriginalOptions, exceptionPort,
-        pending, pendingActive, objcMsgSend, arguments, 2 + argumentCount,
-        NULL, 0, result, logger, error,
+    return RCDuoRemoteMessageSel(signer, targetThread, targetOriginalOptions,
+        exceptionPort, pending, pendingActive, objcMsgSend, receiver,
+        resolved, argumentCount, a1, a2, a3, a4, result, logger, error,
         [NSString stringWithFormat:@"objc:%s", selector]);
+}
+
+// 在目标进程里注册 selector（本地 sel_registerName 的结果不在共享缓存时，
+// 换 slide 会得到垃圾指针，直接喂给 objc_msgSend 会让目标线程崩）。
+static uint64_t RCDuoRemoteRegisterSelector(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    uint64_t buffer, size_t offset, krw_log_block_t logger,
+    NSError **error) {
+    void *registerFn = dlsym(RTLD_DEFAULT, "sel_registerName");
+    if (!registerFn || !buffer || !offset) {
+        if (error) *error = RCError(165,
+            @"remote selector registration unavailable");
+        return 0;
+    }
+    uint64_t arguments[2] = { buffer + offset, 0 };
+    uint64_t selector = 0;
+    if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+            exceptionPort, pending, pendingActive,
+            (uint64_t)(uintptr_t)registerFn, arguments, 1, NULL, 0,
+            &selector, logger, error, @"sel_registerName")) return 0;
+    return selector;
 }
 
 static BOOL RCDuoRemotePhasePause(
@@ -2518,6 +2557,9 @@ static BOOL RCDuoRunOverlay(
         length += extraLength;
     }
     size_t offsetWakeURL = 0;
+    size_t offsetURLWithString = 0;
+    size_t offsetOpenURL = 0;
+    size_t offsetRespondsTo = 0;
     if (gRCDuoExtraAction == 1) {
         const char *wakeURL = "tatott://wake";
         size_t wakeLength = strlen(wakeURL) + 1;
@@ -2525,6 +2567,19 @@ static BOOL RCDuoRunOverlay(
         offsetWakeURL = length;
         memcpy(table + length, wakeURL, wakeLength);
         length += wakeLength;
+        const char *selStrings[3] = {
+            "URLWithString:", "openURL:", "respondsToSelector:",
+        };
+        size_t *selOffsets[3] = {
+            &offsetURLWithString, &offsetOpenURL, &offsetRespondsTo,
+        };
+        for (unsigned i = 0; i < 3; ++i) {
+            size_t len = strlen(selStrings[i]) + 1;
+            if (length + len > sizeof(table)) return NO;
+            *selOffsets[i] = length;
+            memcpy(table + length, selStrings[i], len);
+            length += len;
+        }
     }
     size_t offsetHookSelector = 0;
     if (gRCDuoExtraAction == 3 && offsetExtra > 0) {
@@ -2588,28 +2643,42 @@ static BOOL RCDuoRunOverlay(
         RCLog(logger, @"RC DUO ACTION openApp result=%llu",
               (unsigned long long)openResult);
         // openApplicationWithBundleID: 在 iOS 27 的 SpringBoard 里固定返回 0。
-        // 改用 URL scheme：先 respondsToSelector: 确认再调用 openURL:，不猜。
+        // 改用 URL scheme，但 selector 必须在目标进程里远程注册（本地
+        // sel_registerName 的结果不在共享缓存时换 slide 就是垃圾指针，
+        // 3772 实测 objc:URLWithString: 就是这样把目标线程打崩的）。
+        NSError *wakeError = nil;
+        uint64_t urlWithStringSel = RCDuoRemoteRegisterSelector(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, buffer, offsetURLWithString, logger,
+            &wakeError);
+        uint64_t openURLSel = RCDuoRemoteRegisterSelector(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, buffer, offsetOpenURL, logger,
+            &wakeError);
+        RCLog(logger, @"RC DUO ACTION sel URLWithString:=0x%016llx openURL:=0x%016llx",
+              urlWithStringSel, openURLSel);
         uint64_t wakeURLString = 0;
         uint64_t urlClass = RCDuoClass(signer, "NSURL");
-        NSError *wakeError = nil;
-        BOOL haveURL = urlClass && offsetWakeURL &&
-            RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions,
-                exceptionPort, pending, pendingActive, objcMsgSend, urlClass,
-                "URLWithString:", 1, buffer + offsetWakeURL, 0, 0, 0,
-                &wakeURLString, logger, &wakeError) && wakeURLString;
+        BOOL haveURL = urlClass && urlWithStringSel &&
+            RCDuoRemoteMessageSel(signer, targetThread,
+                targetOriginalOptions, exceptionPort, pending, pendingActive,
+                objcMsgSend, urlClass, urlWithStringSel, 1,
+                buffer + offsetWakeURL, 0, 0, 0, &wakeURLString, logger,
+                &wakeError, @"objc:URLWithString:") && wakeURLString;
         if (!haveURL) {
             RCLog(logger, @"RC DUO ACTION openURL unavailable");
         } else {
             uint64_t wsAnswered = 0, wsOpened = 0;
-            if (RCDuoRemoteMessage(signer, targetThread,
+            if (openURLSel && RCDuoRemoteMessage(signer, targetThread,
                     targetOriginalOptions, exceptionPort, pending,
                     pendingActive, objcMsgSend, ws, "respondsToSelector:", 1,
-                    RCDuoSelector(signer, "openURL:"), 0, 0, 0, &wsAnswered,
-                    logger, &wakeError) && wsAnswered &&
-                RCDuoRemoteMessage(signer, targetThread,
+                    openURLSel, 0, 0, 0, &wsAnswered, logger, &wakeError) &&
+                wsAnswered &&
+                RCDuoRemoteMessageSel(signer, targetThread,
                     targetOriginalOptions, exceptionPort, pending,
-                    pendingActive, objcMsgSend, ws, "openURL:", 1,
-                    wakeURLString, 0, 0, 0, &wsOpened, logger, &wakeError)) {
+                    pendingActive, objcMsgSend, ws, openURLSel, 1,
+                    wakeURLString, 0, 0, 0, &wsOpened, logger, &wakeError,
+                    @"objc:openURL:")) {
                 RCLog(logger, @"RC DUO ACTION wsOpenURL result=%llu",
                       (unsigned long long)wsOpened);
             }
@@ -2618,17 +2687,17 @@ static BOOL RCDuoRunOverlay(
                     targetOriginalOptions, exceptionPort, pending,
                     pendingActive, objcMsgSend, appClass, "sharedApplication",
                     0, 0, 0, 0, 0, &sharedApp, logger, &wakeError) &&
-                sharedApp &&
+                sharedApp && openURLSel &&
                 RCDuoRemoteMessage(signer, targetThread,
                     targetOriginalOptions, exceptionPort, pending,
                     pendingActive, objcMsgSend, sharedApp,
-                    "respondsToSelector:", 1,
-                    RCDuoSelector(signer, "openURL:"), 0, 0, 0, &appAnswered,
-                    logger, &wakeError) && appAnswered &&
-                RCDuoRemoteMessage(signer, targetThread,
+                    "respondsToSelector:", 1, openURLSel, 0, 0, 0,
+                    &appAnswered, logger, &wakeError) && appAnswered &&
+                RCDuoRemoteMessageSel(signer, targetThread,
                     targetOriginalOptions, exceptionPort, pending,
-                    pendingActive, objcMsgSend, sharedApp, "openURL:", 1,
-                    wakeURLString, 0, 0, 0, &appOpened, logger, &wakeError)) {
+                    pendingActive, objcMsgSend, sharedApp, openURLSel, 1,
+                    wakeURLString, 0, 0, 0, &appOpened, logger, &wakeError,
+                    @"objc:openURL:")) {
                 RCLog(logger, @"RC DUO ACTION appOpenURL result=%llu",
                       (unsigned long long)appOpened);
             }
