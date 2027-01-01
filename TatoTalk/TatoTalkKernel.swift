@@ -9,6 +9,9 @@ import TatoTalkTerminus
 /// 立刻释放（短会话）。
 final class TatoTalkKernel {
     static let shared = TatoTalkKernel()
+    /// 机主决定停用内核（Terminus/ANE 会拖累相机 ISP，出现相机黑屏）。
+    /// 置 true 后 runTest()/run() 直接返回失败，任何路径都不会调 krw_init。
+    static let kernelDisabled = true
     private let queue = DispatchQueue(label: "com.tatotalk.kernel", qos: .utility)
     private var running = false
     private var logLines: [String] = []
@@ -50,6 +53,13 @@ final class TatoTalkKernel {
     /// 一次性测试：获取内核读写 → 记录状态 → 立刻释放（短会话，降低进程被杀时
     /// 未恢复 kernel 队列的风险）。返回的状态字典可直接上传。
     func runTest() async -> [String: Any] {
+        if Self.kernelDisabled {
+            var d = statusDict()
+            d["ok"] = false
+            d["disabled"] = true
+            d["last_error"] = "kernel disabled by owner"
+            return d
+        }
         return await withCheckedContinuation { (cont: CheckedContinuation<[String: Any], Never>) in
             queue.async { [weak self] in
                 guard let self else {
@@ -85,6 +95,7 @@ final class TatoTalkKernel {
 
     /// 静默获取内核读写（长会话，给后续注入流程用；用完务必 deinitKernel）。
     func run() async -> Bool {
+        if Self.kernelDisabled { return false }
         if krw_is_ready() { return true }
         return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             queue.async { [weak self] in
