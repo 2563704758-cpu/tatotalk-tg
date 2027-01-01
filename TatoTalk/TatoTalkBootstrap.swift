@@ -10,6 +10,7 @@ final class TatoTalkRuntime {
 
 @_cdecl("TatoTalkStart")
 public func TatoTalkStart() {
+    TatoTalkPush.install()
     TatoTalkCrash.install()
     Task { @MainActor in
         await TatoTalkAuth.shared.ensure()
