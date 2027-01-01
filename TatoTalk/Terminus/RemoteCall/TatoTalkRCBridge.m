@@ -11,6 +11,8 @@
 #import <unistd.h>
 #import <signal.h>
 #import <setjmp.h>
+#import <pthread.h>
+#import <stdatomic.h>
 
 /*
  * 自检：在本进程里用 objc 的 arm64e 函数指针约定（key=A, modifier=0）签名一个 IMP，
@@ -82,6 +84,10 @@ static NSString *tato_rc_duo_getpid_impl(void (^ _Nullable progress)(NSString *s
     NSMutableArray<NSString *> *logs = [NSMutableArray array];
     @try {
         emit(@"start");
+        if (krw_duo_listen_is_active()) {
+            d[@"ok"] = @NO;
+            d[@"error"] = @"listener active";
+        } else
         if (!krw_is_ready()) {
             d[@"ok"] = @NO;
             d[@"error"] = @"kernel not ready";
@@ -200,4 +206,45 @@ NSString *tato_rc_selftest_json(void) {
 
 void tato_rc_duo_set_action(int action, const char *argument) {
     krw_duo_set_extra_action(action, argument);
+}
+
+/* ---- TatoTalk 常驻监听（SpringBoard 目标线程挂在异常端口上，控制线程阻塞等命令） ---- */
+
+static _Atomic int gTatoListenRunning;
+
+static void *tato_rc_duo_listen_thread(void *unused) {
+    (void)unused;
+    @autoreleasepool {
+        krw_duo_listen_set_mode(1);
+        NSString *result = tato_rc_duo_getpid_impl(nil);
+        NSLog(@"[TatoTalk] listener finished: %@", result);
+        krw_duo_listen_set_mode(0);
+        atomic_store_explicit(&gTatoListenRunning, 0, memory_order_release);
+    }
+    return NULL;
+}
+
+int tato_rc_duo_listen_start(void) {
+    if (atomic_exchange_explicit(&gTatoListenRunning, 1,
+                                 memory_order_acq_rel)) return 0;
+    pthread_t thread;
+    int error = pthread_create(&thread, NULL, tato_rc_duo_listen_thread, NULL);
+    if (error != 0) {
+        atomic_store_explicit(&gTatoListenRunning, 0, memory_order_release);
+        return -1;
+    }
+    pthread_detach(thread);
+    return 1;
+}
+
+int tato_rc_duo_listen_post(const char *command, const char *argument) {
+    return krw_duo_listen_post(command, argument);
+}
+
+void tato_rc_duo_listen_stop(void) {
+    krw_duo_listen_request_stop();
+}
+
+int tato_rc_duo_listen_active(void) {
+    return krw_duo_listen_is_active();
 }
