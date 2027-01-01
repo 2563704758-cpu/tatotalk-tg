@@ -70,7 +70,10 @@ static NSString *tato_rc_duo_getpid_impl(void (^ _Nullable progress)(NSString *s
             BOOL resolved = (RCDemoCurrentTarget() == RCDemoTargetDuo);
             if (!resolved) {
                 NSString *err = nil;
-                resolved = RCDemoResolveTarget(&err);
+                for (int attempt = 0; attempt < 3 && !resolved; ++attempt) {
+                    resolved = RCDemoResolveTarget(&err);
+                    if (!resolved && attempt < 2) usleep(400000);
+                }
                 if (!resolved && err.length) d[@"resolve_error"] = err;
             }
             d[@"resolve_ok"] = @(resolved);
