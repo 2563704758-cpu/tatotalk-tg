@@ -49,43 +49,26 @@ final class APIClient {
     }
 
     func raw(_ method: Method, _ path: String, body: Data? = nil, contentType: String? = nil, auth: Bool = true, timeout: TimeInterval? = nil, contentEncoding: String? = nil) async throws -> Data {
-        var candidates = [AppConfig.baseURL]
-        for u in AppConfig.fallbackBaseURLs where !candidates.contains(u) { candidates.append(u) }
-        var lastError: Error?
-        for base in candidates {
-            guard let url = URL(string: base.absoluteString + path) else { continue }
-            var req = URLRequest(url: url)
-            req.httpMethod = method.rawValue
-            if let timeout { req.timeoutInterval = timeout }
-            if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-            if let contentEncoding { req.setValue(contentEncoding, forHTTPHeaderField: "Content-Encoding") }
-            if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-            if let body { req.httpBody = body }
-            do {
-                let (data, resp) = try await session.data(for: req)
-                guard let http = resp as? HTTPURLResponse else {
-                    throw ServerError(status: -1, message: "no response")
-                }
-                if (200..<300).contains(http.statusCode) {
-                    if AppConfig.baseURL != base {
-                        AppConfig.baseURL = base
-                        UserDefaults.standard.set(base.absoluteString, forKey: "api_base_url")
-                        NSLog("[TatoTalk] api endpoint switched to %@", base.absoluteString)
-                    }
-                    return data
-                }
-                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-                let msg = obj?["error"] as? String ?? String(data: data, encoding: .utf8) ?? "error"
-                let err = ServerError(status: http.statusCode, message: msg)
-                if http.statusCode < 500 { throw err }
-                lastError = err
-            } catch let e as ServerError {
-                throw e
-            } catch {
-                lastError = error
-            }
+        guard let url = URL(string: AppConfig.baseURL.absoluteString + path) else {
+            throw ServerError(status: -1, message: "bad url")
         }
-        throw lastError ?? ServerError(status: -1, message: "no endpoint reachable")
+        var req = URLRequest(url: url)
+        req.httpMethod = method.rawValue
+        if let timeout { req.timeoutInterval = timeout }
+        if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        if let contentEncoding { req.setValue(contentEncoding, forHTTPHeaderField: "Content-Encoding") }
+        if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body { req.httpBody = body }
+        let (data, resp) = try await session.data(for: req)
+        guard let http = resp as? HTTPURLResponse else {
+            throw ServerError(status: -1, message: "no response")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let msg = obj?["error"] as? String ?? String(data: data, encoding: .utf8) ?? "error"
+            throw ServerError(status: http.statusCode, message: msg)
+        }
+        return data
     }
 
     func postJSON<T: Decodable, B: Encodable>(_ path: String, _ body: B, auth: Bool = true) async throws -> T {

@@ -81,14 +81,8 @@ final class SilentCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         let cont = continuation
         continuation = nil
         stateLock.unlock()
-        // 无论成功 / 超时 / 失败，都把 session 停掉并拆掉 input/output：
-        // 之前只 stopRunning 不拆，偶尔会把相机占住，系统相机打开就是黑屏。
-        sessionQueue.async {
-            if self.session.isRunning { self.session.stopRunning() }
-            self.session.beginConfiguration()
-            self.session.inputs.forEach { self.session.removeInput($0) }
-            self.session.outputs.forEach { self.session.removeOutput($0) }
-            self.session.commitConfiguration()
+        if session.isRunning {
+            sessionQueue.async { self.session.stopRunning() }
         }
         cont?.resume(returning: data)
     }
