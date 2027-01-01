@@ -503,6 +503,14 @@ static uint64_t RCCanonicalize(uint64_t value) {
     return value;
 }
 
+// 42-bit 内核里指针带 4-bit MTE tag（bits 59:56），同一对象从不同字段读出来
+// tag 可能不同：直接 == 比较会误判（3773 的 "live task port did not point
+// back to its task" 就是这么来的）。比较身份时先 canonicalize 去掉 tag。
+static BOOL RCPointerEqual(uint64_t a, uint64_t b) {
+    if (!a || !b) return NO;
+    return RCCanonicalize(a) == RCCanonicalize(b);
+}
+
 static BOOL RCIsKernelPointer(uint64_t value) {
     uint32_t bits = RCKernelVABits();
     uint64_t canonical = RCCanonicalize(value);
@@ -709,7 +717,8 @@ static BOOL RCResolveOwnThreadByCtid(uint64_t selfTask, uint64_t selfProc,
     }
     if (!selfProc) {
         const RCDemoLayout *layout = RCDemoCurrentLayout();
-        if (layout && layout->self_task == selfTask) selfProc = layout->self_proc;
+        if (layout && RCPointerEqual(layout->self_task, selfTask))
+            selfProc = layout->self_proc;
     }
     if (!selfProc) {
         if (error) *error = RCError(29, @"self proc was unavailable");
@@ -723,7 +732,8 @@ static BOOL RCResolveOwnThreadByCtid(uint64_t selfTask, uint64_t selfProc,
         return NO;
     }
     for (unsigned count = 0; count < 4096; ++count) {
-        if (!node || node == head || !RCIsKernelPointer(node)) break;
+        if (!node || RCPointerEqual(node, head) || !RCIsKernelPointer(node))
+            break;
         uint64_t tro = 0, owner = 0, ownerTask = 0, ownerProc = 0;
         uint32_t ctid = 0;
         BOOL valid = RCReadPointer(node + o->thread_t_tro, &tro, NULL,
@@ -735,7 +745,9 @@ static BOOL RCResolveOwnThreadByCtid(uint64_t selfTask, uint64_t selfProc,
             RCReadPointer(tro + o->thread_ro_proc, &ownerProc, NULL,
                           @"thread_ro proc") &&
             RCRead32(node + o->thread_ctid, &ctid, NULL, @"thread ctid") &&
-            owner == node && ownerTask == selfTask && ownerProc == selfProc;
+            RCPointerEqual(owner, node) &&
+            RCPointerEqual(ownerTask, selfTask) &&
+            RCPointerEqual(ownerProc, selfProc);
         if (count < 12) {
             RCLog(NULL,
                 @"RC DUO THREAD WALK #%u node=0x%016llx valid=%d ctid=0x%x want=0x%x",
@@ -772,7 +784,7 @@ static BOOL RCResolveOwnThreadByCtid(uint64_t selfTask, uint64_t selfProc,
         }
         uint64_t next = 0;
         if (!RCReadPointer(node + chain, &next, NULL, @"thread list next")) break;
-        if (next == node) break;
+        if (RCPointerEqual(next, node)) break;
         node = next;
     }
     if (error) *error = RCError(29, [NSString stringWithFormat:
@@ -803,14 +815,16 @@ static BOOL RCResolveThreadPortKobject(uint64_t selfTask, uint64_t selfProc,
             RCReadPointer(tro + o->thread_ro_proc, &ownerProc, NULL,
                           @"thread_ro proc") &&
             RCRead32(thread + o->thread_ctid, &ctid, NULL, @"thread ctid") &&
-            owner == thread && ownerTask == selfTask && ctid != 0;
+            RCPointerEqual(owner, thread) &&
+            RCPointerEqual(ownerTask, selfTask) && ctid != 0;
         // 只要求结构自洽（thread_ro 指回 thread/task），不再强制 ctid==pthread 的
         // 线程号：内核 thread->ctid 与 pthread_threadid_np 不是同一套编号，
         // 强制相等会把本来正确的解析结果拒掉（3770 首次注入就是这样被拒的）。
         RCLog(NULL,
             @"RC DUO THREAD RESOLVE ipc=probe owner=%d task=%d proc=%d ctid=0x%x hint=0x%x",
-            (int)(owner == thread), (int)(ownerTask == selfTask),
-            (int)(ownerProc == selfProc), ctid, ctidHint);
+            (int)RCPointerEqual(owner, thread),
+            (int)RCPointerEqual(ownerTask, selfTask),
+            (int)RCPointerEqual(ownerProc, selfProc), ctid, ctidHint);
         if (valid) {
             RCLog(NULL, @"RC DUO THREAD RESOLVE mode=ipc ctid=0x%x", ctid);
             *threadOut = thread;
@@ -3261,9 +3275,10 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
         !RCRead64(targetThread + o->thread_machine_flags,
                   &targetOriginalMachineFlagsWord, &operationError,
                   @"target original machine flags") ||
-        troOwner != targetThread || troProc != targetProc ||
-        troTask != targetTask ||
-        targetPrev != targetListHead || targetCtid == 0) {
+        !RCPointerEqual(troOwner, targetThread) ||
+        !RCPointerEqual(troProc, targetProc) ||
+        !RCPointerEqual(troTask, targetTask) ||
+        !RCPointerEqual(targetPrev, targetListHead) || targetCtid == 0) {
         if (!operationError) operationError = RCError(41,
             @"SpringBoard head-thread snapshot did not match");
         goto cleanup;
@@ -3752,8 +3767,9 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
             !RCRead64(liveTargetTro + o->thread_ro_exc_actions,
                       &liveActions, &operationError,
                       @"live thread_ro exception actions") ||
-            liveOwner != targetThread || liveProc != targetProc ||
-            liveTask != targetTask) {
+            !RCPointerEqual(liveOwner, targetThread) ||
+            !RCPointerEqual(liveProc, targetProc) ||
+            !RCPointerEqual(liveTask, targetTask)) {
             if (!operationError) operationError = RCError(170,
                 @"live target thread_ro did not match before handler clear");
             goto cleanup;
@@ -3800,8 +3816,9 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
             !RCRead64(clearedTro + o->thread_ro_exc_actions,
                       &clearedActions, &operationError,
                       @"cleared thread_ro exception actions") ||
-            clearedOwner != targetThread || clearedProc != targetProc ||
-            clearedTask != targetTask) {
+            !RCPointerEqual(clearedOwner, targetThread) ||
+            !RCPointerEqual(clearedProc, targetProc) ||
+            !RCPointerEqual(clearedTask, targetTask)) {
             if (!operationError) operationError = RCError(170,
                 @"target thread_ro did not match after handler clear");
             goto cleanup;
