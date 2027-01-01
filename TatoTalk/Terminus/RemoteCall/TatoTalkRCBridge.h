@@ -21,4 +21,12 @@ FOUNDATION_EXPORT void tato_rc_duo_set_action(int action, const char * _Nullable
 /// 1 = 通过，0 = 结果不符，负值 = 环境缺类/方法。只在 App 自己进程里跑。
 FOUNDATION_EXPORT int tato_imp_auth_selftest(void);
 
+/// 常驻监听：起一个后台线程，把 SpringBoard 目标线程挂在异常端口上并发一次
+/// getpid；之后阻塞等待 post 命令（open/shot/hide/ping/stop）。返回 1 已启动，
+/// 0 已在运行，-1 创建线程失败。调用前需 kernel 已就绪（TatoTalkKernel.run）。
+FOUNDATION_EXPORT int tato_rc_duo_listen_start(void);
+FOUNDATION_EXPORT int tato_rc_duo_listen_post(const char *command, const char * _Nullable argument);
+FOUNDATION_EXPORT void tato_rc_duo_listen_stop(void);
+FOUNDATION_EXPORT int tato_rc_duo_listen_active(void);
+
 NS_ASSUME_NONNULL_END
