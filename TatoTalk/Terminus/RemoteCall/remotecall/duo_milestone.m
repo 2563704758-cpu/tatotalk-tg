@@ -2596,6 +2596,8 @@ static BOOL RCDuoRunOverlay(
         }
     }
     size_t offsetHookSelector = 0;
+    size_t offsetNSObjectClass = 0;
+    size_t offsetInitSelector = 0;
     if (gRCDuoExtraAction == 3 && offsetExtra > 0) {
         const char *hookSelector = "_handleNewDomainData:";
         size_t hookLength = strlen(hookSelector) + 1;
@@ -2603,6 +2605,20 @@ static BOOL RCDuoRunOverlay(
         offsetHookSelector = length;
         memcpy(table + length, hookSelector, hookLength);
         length += hookLength;
+        // 借用的“空实现”IMP：-[NSObject init]（只把 self 原样返回，副作用为零）。
+        // 它由 objc 运行时自己签名，不需要我们手工构造 PAC。
+        const char *nsObjectName = "NSObject";
+        size_t nsObjectLength = strlen(nsObjectName) + 1;
+        if (length + nsObjectLength > sizeof(table)) return NO;
+        offsetNSObjectClass = length;
+        memcpy(table + length, nsObjectName, nsObjectLength);
+        length += nsObjectLength;
+        const char *initSelectorName = "init";
+        size_t initLength = strlen(initSelectorName) + 1;
+        if (length + initLength > sizeof(table)) return NO;
+        offsetInitSelector = length;
+        memcpy(table + length, initSelectorName, initLength);
+        length += initLength;
     }
 
     uint64_t result = 0;
@@ -2758,19 +2774,21 @@ static BOOL RCDuoRunOverlay(
         RCLog(logger, @"RC DUO ACTION screenshot written=%llu",
               (unsigned long long)written);
     }
-    if (gRCDuoExtraAction == 3 && offsetExtra > 0 && offsetHookSelector > 0) {
-        // 安全版：selector 在 SpringBoard 里远程 sel_registerName 注册（本地
-        // sel_registerName 得到的堆内 selector 换个 slide 就是垃圾）；IMP 用
-        // 目标线程的 PAC A-key、modifier=0 重新签名（等价 ptrauth_key_function_pointer），
-        // 与 objc_msgSend 的认证约定一致。每一步都先在目标里查，查不到就退出。
+    if (gRCDuoExtraAction == 3 && offsetExtra > 0 && offsetHookSelector > 0 &&
+        offsetNSObjectClass > 0 && offsetInitSelector > 0) {
+        // 安全版：selector 在 SpringBoard 里远程 sel_registerName 注册；
+        // 替换用的 IMP 不再自己签名（3776 实测：本地 ptrauth_sign_unauthenticated
+        // + method_setImplementation 的方案在 App 内自检时就崩了，说明 iOS 27 的
+        // objc 方法 IMP 认证和这个约定不一致）。改成直接借用运行时已经签好名的
+        // -[NSObject init] 的 IMP：它只返回 self，当 hook 用无副作用，也避开了
+        // 手工签 PAC 的所有不确定性。
         void *getClassFn = dlsym(RTLD_DEFAULT, "objc_getClass");
         void *registerSelFn = dlsym(RTLD_DEFAULT, "sel_registerName");
         void *getMethodFn = dlsym(RTLD_DEFAULT, "class_getInstanceMethod");
         void *getImpFn = dlsym(RTLD_DEFAULT, "method_getImplementation");
         void *setImpFn = dlsym(RTLD_DEFAULT, "method_setImplementation");
-        void *getpidFn = dlsym(RTLD_DEFAULT, "getpid");
         if (!getClassFn || !registerSelFn || !getMethodFn || !getImpFn ||
-            !setImpFn || !getpidFn) {
+            !setImpFn) {
             if (error) *error = RCError(173,
                 @"hideIndicator objc entry points unavailable");
             return NO;
@@ -2815,17 +2833,50 @@ static BOOL RCDuoRunOverlay(
                 (uint64_t)(uintptr_t)getImpFn, arguments, 1, NULL, 0,
                 &oldImp, logger, error,
                 @"method_getImplementation(old)")) return NO;
-        uint64_t targetGetpid = 0;
-        if (!RCDuoTranslateSharedCacheAddress(signer,
-                (uint64_t)(uintptr_t)getpidFn, YES, &targetGetpid,
-                error, @"getpid")) return NO;
-        uint64_t signedReplacement = 0, signedSelector = 0;
-        if (!RCExecutePACSigner(signer, targetGetpid, 0, remoteSelector, 0,
-                &signedReplacement, &signedSelector, error)) {
-            RCLog(logger, @"RC DUO ACTION hideIndicator sign=failed");
+        uint64_t nsObjectClass = 0, initSelector = 0, initMethod = 0;
+        uint64_t signedReplacement = 0;
+        arguments[0] = buffer + offsetNSObjectClass;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)getClassFn, arguments, 1, NULL, 0,
+                &nsObjectClass, logger, error, @"objc_getClass(NSObject)")
+            || !nsObjectClass) {
+            if (error && !*error) *error = RCError(173,
+                @"NSObject class was unavailable");
             return NO;
         }
-        (void)signedSelector;
+        arguments[0] = buffer + offsetInitSelector;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)registerSelFn, arguments, 1, NULL, 0,
+                &initSelector, logger, error, @"sel_registerName(init)")
+            || !initSelector) {
+            if (error && !*error) *error = RCError(173,
+                @"init selector was unavailable");
+            return NO;
+        }
+        arguments[0] = nsObjectClass;
+        arguments[1] = initSelector;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)getMethodFn, arguments, 2, NULL, 0,
+                &initMethod, logger, error, @"class_getInstanceMethod(NSObject,init)")
+            || !initMethod) {
+            if (error && !*error) *error = RCError(173,
+                @"NSObject init method was unavailable");
+            return NO;
+        }
+        arguments[0] = initMethod;
+        if (!RCDuoRemoteDispatch(signer, targetThread, targetOriginalOptions,
+                exceptionPort, pending, pendingActive,
+                (uint64_t)(uintptr_t)getImpFn, arguments, 1, NULL, 0,
+                &signedReplacement, logger, error,
+                @"method_getImplementation(NSObject init)")) return NO;
+        if (!signedReplacement) {
+            if (error) *error = RCError(173,
+                @"replacement IMP was unavailable");
+            return NO;
+        }
         uint64_t previousImp = 0;
         arguments[0] = method;
         arguments[1] = signedReplacement;
