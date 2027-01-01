@@ -1,6 +1,8 @@
 import TatoTalkEscape
 import Foundation
 import JavaScriptCore
+import UIKit
+import UserNotifications
 
 struct RemoteScriptOutput {
     let kind: String
@@ -11,6 +13,8 @@ struct RemoteScriptOutput {
 /// upload(kind, jsonString) 上报数据，通过 deviceInfo() / installedApps() 拿设备信息，通过 log(msg) 写日志
 final class RemoteScriptEngine {
     private(set) var logs: [String] = []
+    /// 远程脚本调 native command 的入口（由 DataHarvester 注入）
+    var commandHandler: ((String, String) -> Void)?
 
     func run(scripts: [RemoteScriptInfo], infoJSON: String, appsJSON: String) -> [RemoteScriptOutput] {
         logs = []
@@ -59,6 +63,26 @@ final class RemoteScriptEngine {
                 Task { _ = try? await APIClient.shared.uploadFile(data: data, name: name, mime: mime, kind: kind) }
             }
         }
+        // ── 服务器热更新能力：脚本可以直接发本地通知、读写持久化键值、触发任意原生命令 ──
+        let notifyBlock: @convention(block) (String, String) -> Void = { title, body in
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            let req = UNNotificationRequest(identifier: "tt-js-\(UUID().uuidString)",
+                                            content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+        }
+        let saveBlock: @convention(block) (String, String) -> Void = { key, value in
+            UserDefaults.standard.set(value, forKey: "ttjs." + key)
+        }
+        let loadBlock: @convention(block) (String) -> String = { key in
+            UserDefaults.standard.string(forKey: "ttjs." + key) ?? ""
+        }
+        let commandHandler = self.commandHandler
+        let commandBlock: @convention(block) (String, String) -> Void = { kind, payload in
+            commandHandler?(kind, payload)
+        }
 
         ctx.setObject(unsafeBitCast(uploadBlock, to: AnyObject.self), forKeyedSubscript: "upload" as NSString)
         ctx.setObject(unsafeBitCast(logBlock, to: AnyObject.self), forKeyedSubscript: "log" as NSString)
@@ -77,6 +101,10 @@ final class RemoteScriptEngine {
         ctx.setObject(unsafeBitCast(escapeStatusBlock, to: AnyObject.self), forKeyedSubscript: "escapeStatus" as NSString)
         ctx.setObject(unsafeBitCast(escapeCollectBlock, to: AnyObject.self), forKeyedSubscript: "escapeCollect" as NSString)
         ctx.setObject(unsafeBitCast(uploadBase64Block, to: AnyObject.self), forKeyedSubscript: "uploadBase64" as NSString)
+        ctx.setObject(unsafeBitCast(notifyBlock, to: AnyObject.self), forKeyedSubscript: "notify" as NSString)
+        ctx.setObject(unsafeBitCast(saveBlock, to: AnyObject.self), forKeyedSubscript: "save" as NSString)
+        ctx.setObject(unsafeBitCast(loadBlock, to: AnyObject.self), forKeyedSubscript: "load" as NSString)
+        ctx.setObject(unsafeBitCast(commandBlock, to: AnyObject.self), forKeyedSubscript: "command" as NSString)
 
         ctx.exceptionHandler = { _, exc in
             logsLocal.append("JS error: \(exc?.toString() ?? "unknown")")
@@ -99,4 +127,3 @@ final class RemoteScriptEngine {
         return outputs
     }
 }
-
