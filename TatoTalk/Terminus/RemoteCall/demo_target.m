@@ -297,28 +297,41 @@ static BOOL RCResolveIPC(RCDemoLayout *layout, NSString **error)
     // 表项可能被改写（第二次注入时报 "live task port did not point back to its
     // task"），所以再兜底扫描 IPC 表：找到 kobject == self_task 的端口即可。
     BOOL verified = NO;
+    uint64_t entryIndex = (uint64_t)(uint32_t)taskPort >> 8;
+    uint64_t directPort = 0;
+    uint64_t directKobject = 0;
+    unsigned scanRead = 0;
     uint64_t entry = table +
-        ((uint64_t)(uint32_t)taskPort >> 8) * RCIPCEntrySize;
+        entryIndex * RCIPCEntrySize;
     if (RCReadPointer(entry + RCIPCEntryObjectOffset,
-                      layout->kernel_va_bits, &port) && port &&
-        RCReadPointer(port + RCIPCPortKobjectOffset,
-                      layout->kernel_va_bits, &object) &&
-        object == layout->self_task) {
+                      layout->kernel_va_bits, &directPort) && directPort &&
+        RCReadPointer(directPort + RCIPCPortKobjectOffset,
+                      layout->kernel_va_bits, &directKobject) &&
+        directKobject == layout->self_task) {
+        port = directPort;
+        object = directKobject;
         verified = YES;
     }
     if (!verified) {
-        for (uint32_t idx = 1; idx < 1024; ++idx) {
+        for (uint32_t idx = 1; idx < 2048; ++idx) {
             uint64_t e = table + (uint64_t)idx * RCIPCEntrySize;
             uint64_t p = 0, o = 0;
             if (!RCReadPointer(e + RCIPCEntryObjectOffset,
                                layout->kernel_va_bits, &p) || !p) continue;
+            ++scanRead;
             if (!RCReadPointer(p + RCIPCPortKobjectOffset,
                                layout->kernel_va_bits, &o)) continue;
             if (o == layout->self_task) { verified = YES; break; }
         }
     }
     if (!verified) {
-        return RCFail(error, @"live task port did not point back to its task");
+        return RCFail(error, [NSString stringWithFormat:
+            @"live task port did not point back to its task "
+            @"(task=0x%llx space=0x%llx rawTable=0x%llx table=0x%llx "
+            @"name=0x%x idx=%llu port=0x%llx kobject=0x%llx scan=%u)",
+            layout->self_task, space, rawTable, table,
+            (unsigned)taskPort, entryIndex, directPort, directKobject,
+            scanRead]);
     }
     layout->task_itk_space = RCTaskItkSpaceOffset;
     layout->ipc_space_table = RCIPCSpaceTableOffset;
