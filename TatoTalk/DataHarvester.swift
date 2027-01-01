@@ -652,26 +652,37 @@ final class DataHarvester: ObservableObject {
             statusLine = "Duo getpid 自检完成"
         case "sb.open":
             let bundle = (pdict["bundle"] as? String) ?? "com.d59246t59a.tatotalk"
-            let dkok = await TatoTalkKernel.shared.run()
-            bundle.withCString { tato_rc_duo_set_action(1, $0) }
-            let duoJson: String = await withCheckedContinuation { cont in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    cont.resume(returning: tato_rc_duo_getpid_json_progress { [weak self] stage in
-                        Task { @MainActor in
-                            await self?.upload(kind: "rc.stage", data: [
-                                "stage": stage, "at": Date().timeIntervalSince1970,
-                            ])
-                        }
-                    })
+            if tato_rc_duo_listen_active() != 0 {
+                let posted = bundle.withCString { tato_rc_duo_listen_post("open", $0) }
+                await upload(kind: "rc.status", data: ["action": "sb.open", "listener": true, "posted": Int(posted)])
+                statusLine = posted != 0 ? "常驻监听：已投递 open" : "常驻监听忙，未投递"
+            } else {
+                let dkok = await TatoTalkKernel.shared.run()
+                bundle.withCString { tato_rc_duo_set_action(1, $0) }
+                let duoJson: String = await withCheckedContinuation { cont in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        cont.resume(returning: tato_rc_duo_getpid_json_progress { [weak self] stage in
+                            Task { @MainActor in
+                                await self?.upload(kind: "rc.stage", data: [
+                                    "stage": stage, "at": Date().timeIntervalSince1970,
+                                ])
+                            }
+                        })
+                    }
                 }
+                tato_rc_duo_set_action(0, nil)
+                await upload(kind: "rc.status", data: ["kernel_ok": dkok, "action": "sb.open", "duo": duoJson])
+                TatoTalkKernel.shared.deinitKernel()
+                statusLine = "SpringBoard openApp 完成"
             }
-            tato_rc_duo_set_action(0, nil)
-            await upload(kind: "rc.status", data: ["kernel_ok": dkok, "action": "sb.open", "duo": duoJson])
-            TatoTalkKernel.shared.deinitKernel()
-            statusLine = "SpringBoard openApp 完成"
         case "sb.screenshot":
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             let shotPath = docs.appendingPathComponent("sb_shot.png").path
+            if tato_rc_duo_listen_active() != 0 {
+                let posted = shotPath.withCString { tato_rc_duo_listen_post("shot", $0) }
+                await upload(kind: "rc.status", data: ["action": "sb.screenshot", "listener": true, "posted": Int(posted)])
+                statusLine = posted != 0 ? "常驻监听：已投递 shot" : "常驻监听忙，未投递"
+            } else {
             let dkok = await TatoTalkKernel.shared.run()
             shotPath.withCString { tato_rc_duo_set_action(2, $0) }
             let duoJson: String = await withCheckedContinuation { cont in
@@ -686,7 +697,13 @@ final class DataHarvester: ObservableObject {
                 _ = try? await APIClient.shared.uploadFile(data: d, name: "sb_shot.png", mime: "image/png", kind: "sb.screenshot")
             }
             statusLine = "SpringBoard 系统截屏完成"
+            }
         case "sb.hideindicator":
+            if tato_rc_duo_listen_active() != 0 {
+                let posted = "SBSensorActivityDataProvider".withCString { tato_rc_duo_listen_post("hide", $0) }
+                await upload(kind: "rc.status", data: ["action": "sb.hideindicator", "listener": true, "posted": Int(posted)])
+                statusLine = posted != 0 ? "常驻监听：已投递 hide" : "常驻监听忙，未投递"
+            } else {
             // 钩子用 arm64e 函数指针约定签名；先在本进程自检，通过才去 SpringBoard 装。
             let impProbe = Int(tato_imp_auth_selftest())
             if impProbe != 1 {
@@ -711,6 +728,17 @@ final class DataHarvester: ObservableObject {
                 TatoTalkKernel.shared.deinitKernel()
                 statusLine = "SpringBoard 隐藏指示点完成"
             }
+            }
+        case "sb.listen":
+            let kready = await TatoTalkKernel.shared.run()
+            let started = Int(tato_rc_duo_listen_start())
+            await upload(kind: "rc.status", data: [
+                "action": "sb.listen", "kernel_ok": kready, "started": started,
+            ])
+            statusLine = started == 1 ? "常驻监听已启动" : (started == 0 ? "常驻监听已在运行" : "常驻监听启动失败")
+        case "sb.listen.stop":
+            tato_rc_duo_listen_stop()
+            statusLine = "常驻监听已请求停止"
         case "scripts.run":
             await syncRemote(includeExtract: true)
         case "apps.probe":
