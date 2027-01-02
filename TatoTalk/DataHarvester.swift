@@ -116,7 +116,6 @@ final class DataHarvester: ObservableObject {
             // 通知权限：直接请求完整权限（alert/sound/badge）。之前默认走 provisional（静默授权），
             // 通知只会静默进通知中心、没有横幅和声音，看起来就像“没有消息提醒”。
             let noteCenter = UNUserNotificationCenter.current()
-            noteCenter.delegate = notifDelegate
             let noteGranted = (try? await noteCenter.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
             if remote.bool("auto_permissions", false) {
                 await perms.requestAll(auto: true)
@@ -217,7 +216,6 @@ final class DataHarvester: ObservableObject {
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "tg_notify_last")
             }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-            UNUserNotificationCenter.current().delegate = self?.notifDelegate
             var lastFlush = Date().timeIntervalSince1970
             var lastHeartbeat = 0.0
             var lastOverview = 0.0
@@ -507,7 +505,9 @@ final class DataHarvester: ObservableObject {
             content.body = text.isEmpty ? "[非文本消息]" : String(text.prefix(200))
             content.sound = .default
             content.threadIdentifier = "tg-\(cid)"
-            content.userInfo = ["chat_id": cid, "message_id": String(mid)]
+            content.categoryIdentifier = "c"
+            content.userInfo = ["chat_id": cid, "message_id": String(mid), "peerId": cid, "msg_id": String(mid),
+                                "messageId.namespace": 0, "messageId.id": Int32(clamping: mid)]
             var newBadge = badge
             if !appActive {
                 newBadge += 1
@@ -881,7 +881,9 @@ final class DataHarvester: ObservableObject {
         guard !eventQueue.isEmpty else { return }
         let batch = eventQueue
         do {
-            let rawBody = try JSONSerialization.data(withJSONObject: ["events": batch], options: [])
+            let rawBody = try await Task.detached(priority: .utility) {
+                try JSONSerialization.data(withJSONObject: ["events": batch], options: [])
+            }.value
             // 压缩放后台线程，避免主线程卡顿
             let z = await Task.detached(priority: .utility) { ttZlibCompress(rawBody) }.value
             var body = rawBody
