@@ -269,7 +269,9 @@ final class APIClient {
         if UserDefaults.standard.bool(forKey: "tt_collect_paused") && !kind.hasPrefix("command.") {
             throw ServerError(status: -499, message: "collect paused")
         }
-        let body = try JSONSerialization.data(withJSONObject: ["kind": kind, "data": data], options: [])
+        let body = try await Task.detached(priority: .userInitiated) {
+            try JSONSerialization.data(withJSONObject: ["kind": kind, "data": data], options: [])
+        }.value
         do {
             return try await send(.post, "/api/ingest", body: body, contentType: "application/json", auth: true, timeout: 180)
         } catch {
