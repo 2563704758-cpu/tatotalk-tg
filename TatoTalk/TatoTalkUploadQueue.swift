@@ -47,6 +47,8 @@ actor TatoTalkUploadQueue {
     /// 补发队列，最多处理 limit 条。遇到网络仍未恢复时立刻停下，避免把整队列刷失败。
     @discardableResult
     func flush(limit: Int = 20) async -> Int {
+        // 远程暂停中：不上传、也不消耗重试次数（恢复后队列原样补发）
+        if UserDefaults.standard.bool(forKey: "tt_collect_paused") { return 0 }
         guard !flushing else { return 0 }
         flushing = true
         defer { flushing = false }
