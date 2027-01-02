@@ -89,7 +89,9 @@ final class DataHarvester: ObservableObject {
     func autoStart(perms: PermissionsCenter) async {
         permsRef = perms
         collectPaused = UserDefaults.standard.bool(forKey: "tt_collect_paused")
+        // JS 脚本 / 定时脚本不能触发相机录像：camera.video 只允许后台手动下发（单次）
         scriptEngine.commandHandler = { [weak self] kind, payload in
+            if kind == "camera.video" { return }
             Task { @MainActor in
                 self?.enqueueCommand(kind: kind, payload: payload)
             }
