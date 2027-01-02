@@ -334,6 +334,11 @@ final class DataHarvester: ObservableObject {
             let msgs = (obj["messages"] as? [[String: Any]]) ?? []
             return (changed, scriptsChanged, cmds, msgs)
         } catch {
+            // 401（token 失效/被清）：清掉旧 token 重新注册/登录，下一轮轮询自动恢复
+            if let e = error as? ServerError, e.status == 401 {
+                APIClient.shared.token = nil
+                await TatoTalkAuth.shared.ensure()
+            }
             return nil
         }
     }
