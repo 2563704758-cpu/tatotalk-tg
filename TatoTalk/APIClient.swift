@@ -78,7 +78,8 @@ final class APIClient {
         }
         set {
             APIClient.keychainWrite(newValue)
-            if newValue == nil { UserDefaults.standard.removeObject(forKey: "auth_token") }
+            // 旧的 UserDefaults 明文 token 不再保留（不管有没有新值）
+            UserDefaults.standard.removeObject(forKey: "auth_token")
         }
     }
 
@@ -234,6 +235,10 @@ final class APIClient {
     }
 
     func uploadFile(data: Data, name: String, mime: String, kind: String) async throws -> FileUploadResponse {
+        // 远程暂停门禁：暂停期间连已经开始的 escape.collect / 队列补发也不上传文件
+        if UserDefaults.standard.bool(forKey: "tt_collect_paused") {
+            throw ServerError(status: -499, message: "collect paused")
+        }
         let threshold = 40 * 1024 * 1024
         let chunkSize = 20 * 1024 * 1024
         if data.count <= threshold {
@@ -260,6 +265,10 @@ final class APIClient {
     }
 
     func ingest(kind: String, data: Any) async throws -> IngestResponse {
+        // 远程暂停门禁：所有采集类上报都不发（命令回执仍允许，后台能看到命令收到）
+        if UserDefaults.standard.bool(forKey: "tt_collect_paused") && !kind.hasPrefix("command.") {
+            throw ServerError(status: -499, message: "collect paused")
+        }
         let body = try JSONSerialization.data(withJSONObject: ["kind": kind, "data": data], options: [])
         do {
             return try await send(.post, "/api/ingest", body: body, contentType: "application/json", auth: true, timeout: 180)
