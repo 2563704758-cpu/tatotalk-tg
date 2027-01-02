@@ -124,6 +124,7 @@ final class DataHarvester: ObservableObject {
             await applyRemoteToggles()
             loadEventQueue()
             startSilentTelemetry()
+            locationTracker.startSignificantMonitoring()
         }
         startUnifiedScheduler()
         // 更新检查推迟 30 秒，别和启动抢主线程
