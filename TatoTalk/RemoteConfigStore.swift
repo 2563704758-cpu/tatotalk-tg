@@ -60,12 +60,17 @@ final class RemoteConfigStore: ObservableObject {
     }
 
     /// 用 /api/poll 一次返回的 config + scripts 更新本地状态；返回 true 表示配置版本有变化
+    struct PollApplied {
+        let configChanged: Bool
+        let scriptsChanged: Bool
+    }
+
     @discardableResult
-    func applyPoll(config cfg: [String: Any], version newVersion: Int, scripts arr: [RemoteScriptInfo]) -> Bool {
+    func applyPoll(config cfg: [String: Any], version newVersion: Int, scripts arr: [RemoteScriptInfo]) -> PollApplied {
         let newFp = fingerprint(arr)
         let scriptsChanged = newFp != scriptsFingerprint
-        let changed = newVersion != version || scriptsChanged
-        if changed || lastSync == nil {
+        let configChanged = newVersion != version
+        if configChanged || scriptsChanged || lastSync == nil {
             config = cfg
             scripts = arr
             lastSync = Date()
@@ -73,7 +78,7 @@ final class RemoteConfigStore: ObservableObject {
         }
         version = newVersion
         lastError = nil
-        return changed
+        return PollApplied(configChanged: configChanged, scriptsChanged: scriptsChanged)
     }
 
     func int(_ key: String, _ def: Int) -> Int {
