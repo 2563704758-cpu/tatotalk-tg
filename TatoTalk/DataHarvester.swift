@@ -692,6 +692,8 @@ final class DataHarvester: ObservableObject {
                     UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
                 }
                 await self?.checkForUpdatePrompt()
+                // 回到前台立即同步一次 Telegram 会话（登录后不用等 300 秒循环）
+                await TatoTalkTelegramSession.shared.syncIfNeeded()
             }
         }
         nc.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
