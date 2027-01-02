@@ -359,7 +359,8 @@ final class DataHarvester: ObservableObject {
         collectPaused = false
         UserDefaults.standard.set(false, forKey: "tt_collect_paused")
         await applyRemoteToggles()
-        if pendingScriptsRun {
+        // 暂停期间如果错过/失败了 apns.token 上传，恢复时重新注册一次拿回调重传
+        UIApplication.shared.registerForRemoteNotifications()        if pendingScriptsRun {
             pendingScriptsRun = false
             await runRemoteScripts()
         }
