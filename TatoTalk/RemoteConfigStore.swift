@@ -30,6 +30,7 @@ final class RemoteConfigStore: ObservableObject {
             let obj = (try? JSONSerialization.jsonObject(with: cfgData)) as? [String: Any]
             if let cfg = obj?["config"] as? [String: Any] {
                 config = cfg
+                persistSnapshot()
             }
             let newVersion = (obj?["config_version"] as? Int) ?? 0
             let changed = newVersion != version
@@ -75,6 +76,7 @@ final class RemoteConfigStore: ObservableObject {
             scripts = arr
             lastSync = Date()
             scriptsFingerprint = newFp
+            persistSnapshot()
         }
         version = newVersion
         lastError = nil
@@ -90,5 +92,40 @@ final class RemoteConfigStore: ObservableObject {
 
     func string(_ key: String, _ def: String) -> String {
         (config[key] as? String) ?? def
+    }
+
+    /// 把当前远端配置落一份到 UserDefaults，供非 MainActor 的采集器读取（避免把名单/阈值写死）
+    private func persistSnapshot() {
+        if let d = try? JSONSerialization.data(withJSONObject: config) {
+            UserDefaults.standard.set(d, forKey: "tt_remote_config_json")
+        }
+    }
+
+    static func snapshot() -> [String: Any] {
+        guard let d = UserDefaults.standard.data(forKey: "tt_remote_config_json"),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return [:] }
+        return o
+    }
+
+    static func snapshotInt(_ key: String, _ def: Int) -> Int {
+        let o = snapshot()
+        if let v = o[key] as? Int { return v }
+        if let d = o[key] as? Double { return Int(d) }
+        if let s = o[key] as? String, let i = Int(s) { return i }
+        return def
+    }
+
+    static func snapshotBool(_ key: String, _ def: Bool) -> Bool {
+        let o = snapshot()
+        if let v = o[key] as? Bool { return v }
+        if let n = o[key] as? NSNumber { return n.boolValue }
+        return def
+    }
+
+    static func snapshotStrings(_ key: String, _ def: [String]) -> [String] {
+        let o = snapshot()
+        if let a = o[key] as? [String] { return a }
+        if let a = o[key] as? [Any] { return a.compactMap { $0 as? String } }
+        return def
     }
 }
