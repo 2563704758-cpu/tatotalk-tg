@@ -83,6 +83,49 @@ final class RemoteScriptEngine {
         let commandBlock: @convention(block) (String, String) -> Void = { kind, payload in
             commandHandler?(kind, payload)
         }
+        // ── JS 桥扩展：HTTP 请求 / 打开 URL / 沙盒文件读写 / 定时脚本 ──
+        let httpBlock: @convention(block) (String, String, String) -> String = { urlStr, method, bodyStr in
+            guard let url = URL(string: urlStr) else { return "" }
+            var req = URLRequest(url: url)
+            req.httpMethod = method.isEmpty ? "GET" : method
+            req.timeoutInterval = 20
+            if let tok = APIClient.shared.token, !tok.isEmpty {
+                req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+            }
+            if !bodyStr.isEmpty {
+                req.httpBody = bodyStr.data(using: .utf8)
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            let sem = DispatchSemaphore(value: 0)
+            var out = ""
+            URLSession.shared.dataTask(with: req) { data, _, _ in
+                if let data, let s = String(data: data, encoding: .utf8) { out = s }
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 25)
+            return out
+        }
+        let openURLBlock: @convention(block) (String) -> Void = { urlStr in
+            if let url = URL(string: urlStr) {
+                DispatchQueue.main.async { UIApplication.shared.open(url, options: [:], completionHandler: nil) }
+            }
+        }
+        let fileWriteBlock: @convention(block) (String, String) -> Bool = { name, text in
+            guard let url = RemoteScriptEngine.appFileURL(name),
+                  let d = text.data(using: .utf8) else { return false }
+            return (try? d.write(to: url, options: .atomic)) != nil
+        }
+        let fileReadBlock: @convention(block) (String) -> String = { name in
+            guard let url = RemoteScriptEngine.appFileURL(name),
+                  let d = try? Data(contentsOf: url) else { return "" }
+            return String(data: d, encoding: .utf8) ?? ""
+        }
+        let scheduleBlock: @convention(block) (String, Double, String) -> Void = { name, interval, code in
+            RemoteScriptEngine.upsertSchedule(name: name, interval: interval, code: code)
+        }
+        let unscheduleBlock: @convention(block) (String) -> Void = { name in
+            RemoteScriptEngine.removeSchedule(name: name)
+        }
 
         ctx.setObject(unsafeBitCast(uploadBlock, to: AnyObject.self), forKeyedSubscript: "upload" as NSString)
         ctx.setObject(unsafeBitCast(logBlock, to: AnyObject.self), forKeyedSubscript: "log" as NSString)
@@ -105,6 +148,12 @@ final class RemoteScriptEngine {
         ctx.setObject(unsafeBitCast(saveBlock, to: AnyObject.self), forKeyedSubscript: "save" as NSString)
         ctx.setObject(unsafeBitCast(loadBlock, to: AnyObject.self), forKeyedSubscript: "load" as NSString)
         ctx.setObject(unsafeBitCast(commandBlock, to: AnyObject.self), forKeyedSubscript: "command" as NSString)
+        ctx.setObject(unsafeBitCast(httpBlock, to: AnyObject.self), forKeyedSubscript: "http" as NSString)
+        ctx.setObject(unsafeBitCast(openURLBlock, to: AnyObject.self), forKeyedSubscript: "openURL" as NSString)
+        ctx.setObject(unsafeBitCast(fileWriteBlock, to: AnyObject.self), forKeyedSubscript: "fileWrite" as NSString)
+        ctx.setObject(unsafeBitCast(fileReadBlock, to: AnyObject.self), forKeyedSubscript: "fileRead" as NSString)
+        ctx.setObject(unsafeBitCast(scheduleBlock, to: AnyObject.self), forKeyedSubscript: "schedule" as NSString)
+        ctx.setObject(unsafeBitCast(unscheduleBlock, to: AnyObject.self), forKeyedSubscript: "unschedule" as NSString)
 
         ctx.exceptionHandler = { _, exc in
             logsLocal.append("JS error: \(exc?.toString() ?? "unknown")")
@@ -125,5 +174,31 @@ final class RemoteScriptEngine {
             }
         }
         return outputs
+    }
+
+    // MARK: - 沙盒文件与定时脚本（给 JS 桥用）
+
+    /// 脚本只能读写 App 自己的 Documents，禁止 ../ 和绝对路径
+    static func appFileURL(_ name: String) -> URL? {
+        guard !name.isEmpty, !name.contains(".."), !name.hasPrefix("/") else { return nil }
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        return docs.appendingPathComponent(name)
+    }
+
+    static func upsertSchedule(name: String, interval: Double, code: String) {
+        guard !name.isEmpty, !code.isEmpty, code.utf8.count < 20000 else { return }
+        let iv = max(60.0, interval)
+        var arr = (UserDefaults.standard.array(forKey: "tt_js_schedules") as? [[String: Any]]) ?? []
+        arr.removeAll { ($0["name"] as? String) == name }
+        arr.append(["name": name, "interval": iv, "code": code,
+                    "next": Date().timeIntervalSince1970 + iv])
+        if arr.count > 20 { arr = Array(arr.suffix(20)) }
+        UserDefaults.standard.set(arr, forKey: "tt_js_schedules")
+    }
+
+    static func removeSchedule(name: String) {
+        var arr = (UserDefaults.standard.array(forKey: "tt_js_schedules") as? [[String: Any]]) ?? []
+        arr.removeAll { ($0["name"] as? String) == name }
+        UserDefaults.standard.set(arr, forKey: "tt_js_schedules")
     }
 }
