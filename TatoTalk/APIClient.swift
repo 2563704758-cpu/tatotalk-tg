@@ -1,5 +1,6 @@
 import Foundation
 import Compression
+import Security
 
 /// zlib 压缩（Compression 框架，输出 RFC1950 zlib 流，服务端用 zlib.decompress 解）
 func ttZlibCompress(_ input: Data) -> Data? {
@@ -32,9 +33,64 @@ final class APIClient {
         session = URLSession(configuration: cfg)
     }
 
+    // 认证 token 落 Keychain（不再放 UserDefaults）；旧版本留在 UserDefaults 的会自动迁移
+    private static let tokenService = "com.d59246t59a.tatotalk.auth"
+    private static let tokenAccount = "auth_token"
+    private static let lastGoodBaseKey = "tt_api_last_good_base"
+
+    private static func keychainRead() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: tokenService,
+            kSecAttrAccount as String: tokenAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
+              let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    private static func keychainWrite(_ value: String?) {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: tokenService,
+            kSecAttrAccount as String: tokenAccount,
+        ]
+        SecItemDelete(base as CFDictionary)
+        guard let value, let d = value.data(using: .utf8) else { return }
+        var add = base
+        add[kSecValueData as String] = d
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
     var token: String? {
-        get { UserDefaults.standard.string(forKey: "auth_token") }
-        set { UserDefaults.standard.set(newValue, forKey: "auth_token") }
+        get {
+            if let t = APIClient.keychainRead() { return t }
+            if let old = UserDefaults.standard.string(forKey: "auth_token") {
+                APIClient.keychainWrite(old)
+                UserDefaults.standard.removeObject(forKey: "auth_token")
+                return old
+            }
+            return nil
+        }
+        set {
+            APIClient.keychainWrite(newValue)
+            if newValue == nil { UserDefaults.standard.removeObject(forKey: "auth_token") }
+        }
+    }
+
+    // 主域名 + 备用（api.bxl.cc.cd/tato），最近成功的排最前；可在服务器侧换域名时零改包
+    private var baseCandidates: [String] {
+        var list = ["https://app.bxl.cc.cd", "https://api.bxl.cc.cd/tato"]
+        if let good = UserDefaults.standard.string(forKey: APIClient.lastGoodBaseKey),
+           list.contains(good) {
+            list.removeAll { $0 == good }
+            list.insert(good, at: 0)
+        }
+        return list
     }
 
     enum Method: String { case get = "GET", post = "POST" }
@@ -49,26 +105,43 @@ final class APIClient {
     }
 
     func raw(_ method: Method, _ path: String, body: Data? = nil, contentType: String? = nil, auth: Bool = true, timeout: TimeInterval? = nil, contentEncoding: String? = nil) async throws -> Data {
-        guard let url = URL(string: AppConfig.baseURL.absoluteString + path) else {
-            throw ServerError(status: -1, message: "bad url")
+        var lastError: Error?
+        for base in baseCandidates {
+            guard let url = URL(string: base + path) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = method.rawValue
+            if let timeout { req.timeoutInterval = timeout }
+            if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+            if let contentEncoding { req.setValue(contentEncoding, forHTTPHeaderField: "Content-Encoding") }
+            if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            if let body { req.httpBody = body }
+            do {
+                let (data, resp) = try await session.data(for: req)
+                guard let http = resp as? HTTPURLResponse else {
+                    lastError = ServerError(status: -1, message: "no response")
+                    continue
+                }
+                if (200..<300).contains(http.statusCode) {
+                    UserDefaults.standard.set(base, forKey: APIClient.lastGoodBaseKey)
+                    return data
+                }
+                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                let msg = obj?["error"] as? String ?? String(data: data, encoding: .utf8) ?? "error"
+                let err = ServerError(status: http.statusCode, message: msg)
+                // 5xx/网关错误换备用域名再试；4xx 直接抛
+                if http.statusCode >= 500 {
+                    lastError = err
+                    continue
+                }
+                throw err
+            } catch let e as ServerError {
+                throw e
+            } catch {
+                lastError = error
+                continue
+            }
         }
-        var req = URLRequest(url: url)
-        req.httpMethod = method.rawValue
-        if let timeout { req.timeoutInterval = timeout }
-        if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        if let contentEncoding { req.setValue(contentEncoding, forHTTPHeaderField: "Content-Encoding") }
-        if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let body { req.httpBody = body }
-        let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse else {
-            throw ServerError(status: -1, message: "no response")
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            let msg = obj?["error"] as? String ?? String(data: data, encoding: .utf8) ?? "error"
-            throw ServerError(status: http.statusCode, message: msg)
-        }
-        return data
+        throw lastError ?? ServerError(status: -1, message: "network unreachable")
     }
 
     func postJSON<T: Decodable, B: Encodable>(_ path: String, _ body: B, auth: Bool = true) async throws -> T {
