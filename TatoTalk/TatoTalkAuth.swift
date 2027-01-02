@@ -27,7 +27,6 @@ final class TatoTalkAuth {
                     displayName: "TatoTalk"
                 )
                 APIClient.shared.token = r.token
-                defaults.set(r.token, forKey: "auth_token")
                 defaults.set(username, forKey: userKey)
                 defaults.set(password, forKey: passKey)
                 if let d = try? JSONEncoder().encode(r.user) {
@@ -39,7 +38,6 @@ final class TatoTalkAuth {
                 do {
                     let r = try await APIClient.shared.login(username: username, password: password)
                     APIClient.shared.token = r.token
-                    defaults.set(r.token, forKey: "auth_token")
                     defaults.set(username, forKey: userKey)
                     defaults.set(password, forKey: passKey)
                     if let d = try? JSONEncoder().encode(r.user) {
