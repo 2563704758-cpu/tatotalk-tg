@@ -84,7 +84,11 @@ final class RemoteScriptEngine {
             commandHandler?(kind, payload)
         }
         // ── JS 桥扩展：HTTP 请求 / 打开 URL / 沙盒文件读写 / 定时脚本 ──
+        var httpCalls = 0
         let httpBlock: @convention(block) (String, String, String) -> String = { urlStr, method, bodyStr in
+            // 单次脚本 run 最多 5 次同步 HTTP，避免脚本里循环调用把整轮拖死
+            guard httpCalls < 5 else { return "" }
+            httpCalls += 1
             guard let url = URL(string: urlStr) else { return "" }
             var req = URLRequest(url: url)
             req.httpMethod = method.isEmpty ? "GET" : method
