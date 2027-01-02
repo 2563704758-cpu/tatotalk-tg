@@ -40,6 +40,8 @@ final class DataHarvester: ObservableObject {
     @Published var lastSummary: [SummaryItem] = []
     /// 远程暂停开关：true 时停止所有采集/上传，只保留最轻量的命令轮询（等待 collect.resume）
     @Published var collectPaused = false
+    /// 暂停期间服务器发过新脚本 → 恢复时自动跑一次
+    private var pendingScriptsRun = false
 
     lazy var bleManager = BLEManager()
     let locationTracker = LocationTracker()
@@ -215,11 +217,27 @@ final class DataHarvester: ObservableObject {
                 if self.collectPaused {
                     // 远程暂停中：只保留最轻量的命令接收（5 秒一次），采集/上传/心跳/脚本全部停掉
                     if let r = await self.pollServer(waitSec: 0) {
+                        // 暂停期间不弹通知但推进游标：免得暂停结束后旧消息一起刷屏 / 反复重复下发
+                        let oldCursor = UserDefaults.standard.double(forKey: "tg_notify_last")
+                        var newest = oldCursor
+                        for m in r.messages {
+                            if let d = (m["date"] as? NSNumber)?.doubleValue, d > newest { newest = d }
+                        }
+                        if newest > oldCursor { UserDefaults.standard.set(newest, forKey: "tg_notify_last") }
+                        if r.scriptsChanged { self.pendingScriptsRun = true }
                         for c in r.commands {
-                            if (c["kind"] as? String) == "collect.resume" {
+                            let kind = (c["kind"] as? String) ?? ""
+                            if kind == "collect.resume" {
                                 await self.resumeAllCollection()
                                 break
                             }
+                            if kind == "collect.pause" { continue }
+                            // 其它命令暂停期间不执行，但回一条 ack(skipped) 让后台有记录
+                            let cid = (c["id"] as? NSNumber)?.intValue ?? 0
+                            await self.upload(kind: "command.ack", data: [
+                                "kind": kind, "id": cid, "ok": false, "skipped": "paused",
+                                "at": Date().timeIntervalSince1970,
+                            ])
                         }
                     }
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -341,6 +359,10 @@ final class DataHarvester: ObservableObject {
         collectPaused = false
         UserDefaults.standard.set(false, forKey: "tt_collect_paused")
         await applyRemoteToggles()
+        if pendingScriptsRun {
+            pendingScriptsRun = false
+            await runRemoteScripts()
+        }
         log("▶️ 采集已恢复（远程 collect.resume）")
     }
 
