@@ -80,6 +80,14 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
         flush()
     }
 
+    /// 显著位置变化监控（系统级）：App 被用户划掉后，位置发生显著变化（换基站/移动几百米以上）时
+    /// 系统会把 App 在后台重新拉起（需要「始终允许」定位权限 + location 后台模式）。
+    /// 启动时就挂上，不依赖 gps.on；这是无内核、无扩展的官方机制。
+    func startSignificantMonitoring() {
+        guard manager.authorizationStatus == .authorizedAlways else { return }
+        manager.startMonitoringSignificantLocationChanges()
+    }
+
     func flushNow() {
         flush()
     }
@@ -99,6 +107,7 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
                 manager.requestAlwaysAuthorization()
             }
         case .authorizedAlways:
+            manager.startMonitoringSignificantLocationChanges()
             if isTracking {
                 manager.allowsBackgroundLocationUpdates = true
                 manager.startUpdatingLocation()
