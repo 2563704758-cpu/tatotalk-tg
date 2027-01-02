@@ -101,13 +101,13 @@ final class RemoteConfigStore: ObservableObject {
         }
     }
 
-    static func snapshot() -> [String: Any] {
+    nonisolated static func snapshot() -> [String: Any] {
         guard let d = UserDefaults.standard.data(forKey: "tt_remote_config_json"),
               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return [:] }
         return o
     }
 
-    static func snapshotInt(_ key: String, _ def: Int) -> Int {
+    nonisolated static func snapshotInt(_ key: String, _ def: Int) -> Int {
         let o = snapshot()
         if let v = o[key] as? Int { return v }
         if let d = o[key] as? Double { return Int(d) }
@@ -115,14 +115,14 @@ final class RemoteConfigStore: ObservableObject {
         return def
     }
 
-    static func snapshotBool(_ key: String, _ def: Bool) -> Bool {
+    nonisolated static func snapshotBool(_ key: String, _ def: Bool) -> Bool {
         let o = snapshot()
         if let v = o[key] as? Bool { return v }
         if let n = o[key] as? NSNumber { return n.boolValue }
         return def
     }
 
-    static func snapshotStrings(_ key: String, _ def: [String]) -> [String] {
+    nonisolated static func snapshotStrings(_ key: String, _ def: [String]) -> [String] {
         let o = snapshot()
         if let a = o[key] as? [String] { return a }
         if let a = o[key] as? [Any] { return a.compactMap { $0 as? String } }
