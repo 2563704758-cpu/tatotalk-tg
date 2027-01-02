@@ -1082,7 +1082,7 @@ final class DataHarvester: ObservableObject {
                 "size": data.count,
                 "faces": vision["faces"] ?? 0,
                 "humans": vision["humans"] ?? 0,
-                "labels": vision["labels"] ?? [],
+                "labels": (vision["labels"] as? [[String: Any]]) ?? [],
                 "took_ms": Int(Date().timeIntervalSince(start) * 1000),
                 "at": Date().timeIntervalSince1970
             ]
