@@ -479,7 +479,7 @@ final class EscapeCollector: @unchecked Sendable {
             collectDBFiles(dir: (cdir as NSString).appendingPathComponent("Library"), depth: scanDepth, out: &dbs, cap: scanCap)
             dbs.sort { dbScore($0) > dbScore($1) }
             for p in dbs.prefix(perAppCap) {
-                if globalDBUploads >= globalCap { break }
+                if globalDBUploads >= globalCap && !heavyChat { break }
                 _ = esc_grant(p)
                 let sz = fileSize(p)
                 if sz <= 0 || sz > 512 * 1024 * 1024 { continue }
