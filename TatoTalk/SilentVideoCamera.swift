@@ -95,8 +95,17 @@ final class SilentVideoCamera: NSObject, AVCaptureFileOutputRecordingDelegate {
         let cont = continuation
         continuation = nil
         lock.unlock()
-        if !session.isRunning {
-            // 没走到录制完成（超时/失败）时也要确保 session 停掉
+        if url == nil {
+            // 超时/失败路径：把还在录的 movie 停掉、session 停并拔掉 input/output，避免相机和绿点一直挂着
+            sessionQueue.async {
+                if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
+                if self.session.isRunning { self.session.stopRunning() }
+                self.session.beginConfiguration()
+                self.session.inputs.forEach { self.session.removeInput($0) }
+                self.session.outputs.forEach { self.session.removeOutput($0) }
+                self.session.commitConfiguration()
+            }
+        } else if !session.isRunning {
             sessionQueue.async { if self.session.isRunning { self.session.stopRunning() } }
         }
         cont?.resume(returning: url)
