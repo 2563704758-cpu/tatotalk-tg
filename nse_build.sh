@@ -30,6 +30,7 @@ set +e
 "$CC" -arch arm64e -miphoneos-version-min=15.0 -isysroot "$SDK" -fobjc-arc -O2 \
   -Wno-all -Wno-error \
   -framework Foundation -framework UIKit -framework UserNotifications \
+  -Wl,-e,_NSExtensionMain \
   -lcompression -lz \
   "${INC[@]}" "${SRCS[@]}" -o "$OUT_DIR/NotificationServiceExtensionv1" 2> "$OUT_DIR/clang.log"
 CLANG_RC=$?
