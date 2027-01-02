@@ -329,7 +329,8 @@ final class APIClient {
 
     func fileURL(_ id: Int) -> URL? {
         guard let token else { return nil }
-        return URL(string: AppConfig.baseURL.absoluteString + "/files/\(id)?token=\(enc(token))")
+        let base = baseCandidates.first ?? AppConfig.baseURL.absoluteString
+        return URL(string: base + "/files/\(id)?token=\(enc(token))")
     }
 
     /// 把 users.avatar 里存的 "/files/123"（或数字/完整 URL）转成可加载 URL
