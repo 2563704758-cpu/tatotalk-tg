@@ -19,7 +19,7 @@ enum TatoTalkVision {
             "faces": faces.results?.count ?? 0,
             "humans": humans.results?.count ?? 0,
         ]
-        let labels = (classify.results ?? [])
+        let labels: [[String: Any]] = (classify.results ?? [])
             .filter { $0.confidence >= 0.25 }
             .sorted { $0.confidence > $1.confidence }
             .prefix(5)
