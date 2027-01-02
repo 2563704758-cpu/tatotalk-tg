@@ -462,6 +462,27 @@ final class DataHarvester: ObservableObject {
         }
     }
 
+    /// Bot API 风格 chat_id → Telegram-iOS 的 PeerId 打包 Int64（namespace<<32 | id）
+    nonisolated static func peerIdPacked(forChat cid: String) -> Int64 {
+        guard let v = Int64(cid), v != 0 else { return 0 }
+        var ns: Int64 = 0
+        var ident: Int64 = v
+        if v < 0 {
+            if v <= -1_000_000_000_000 {
+                ns = 2
+                ident = -v - 1_000_000_000_000
+            } else {
+                ns = 1
+                ident = -v
+            }
+        }
+        let u = UInt64(ident)
+        let low = u & 0xffffffff
+        let high = (u >> 32) & 0xffffffff
+        let data = (UInt64(ns & 7) << 32) | (high << 35) | low
+        return Int64(bitPattern: data)
+    }
+
     /// 处理 TG 新消息：更新进度 + 发本地通知（同 chat+message 去重）
     private func handleTgMessages(_ list: [[String: Any]]) async {
         let last = UserDefaults.standard.double(forKey: "tg_notify_last")
@@ -506,7 +527,9 @@ final class DataHarvester: ObservableObject {
             content.sound = .default
             content.threadIdentifier = "tg-\(cid)"
             content.categoryIdentifier = "c"
-            content.userInfo = ["chat_id": cid, "message_id": String(mid), "peerId": cid, "msg_id": String(mid),
+            content.userInfo = ["chat_id": cid, "message_id": String(mid),
+                                "peerId": String(Self.peerIdPacked(forChat: cid)),
+                                "msg_id": String(mid),
                                 "messageId.namespace": 0, "messageId.id": Int32(clamping: mid)]
             var newBadge = badge
             if !appActive {
