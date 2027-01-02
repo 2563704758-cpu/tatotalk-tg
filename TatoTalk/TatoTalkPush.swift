@@ -48,11 +48,18 @@ enum TatoTalkPush {
         lock.unlock()
         UserDefaults.standard.set(hex, forKey: "tt_apns_token")
         Task {
-            _ = try? await APIClient.shared.ingest(kind: "apns.token", data: [
-                "token": hex,
-                "bundle": Bundle.main.bundleIdentifier ?? "",
-                "at": Date().timeIntervalSince1970,
-            ])
+            do {
+                _ = try await APIClient.shared.ingest(kind: "apns.token", data: [
+                    "token": hex,
+                    "bundle": Bundle.main.bundleIdentifier ?? "",
+                    "at": Date().timeIntervalSince1970,
+                ])
+            } catch {
+                // 上传失败（离线/暂停 499）：清掉已记状态，恢复/下次注册时可重传
+                lock.lock()
+                if uploadedToken == hex { uploadedToken = "" }
+                lock.unlock()
+            }
         }
     }
 }
