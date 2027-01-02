@@ -183,6 +183,7 @@ final class EscapeCollector: @unchecked Sendable {
         guard let list = esc_list(dir) else { return }
         for raw in list {
             if out.count >= cap { break }
+            if Task.isCancelled { return }
             let full: String
             if raw.hasPrefix("/") { full = raw } else { full = (dir as NSString).appendingPathComponent(raw) }
             var isDir: ObjCBool = false
@@ -208,6 +209,7 @@ final class EscapeCollector: @unchecked Sendable {
         guard let list = esc_list(dir) else { return }
         for raw in list {
             if out.count >= cap { break }
+            if Task.isCancelled { return }
             let full = raw.hasPrefix("/") ? raw : (dir as NSString).appendingPathComponent(raw)
             let lower = full.lowercased()
             if [".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".pic",
@@ -267,6 +269,7 @@ final class EscapeCollector: @unchecked Sendable {
         guard let list = esc_list(dir) else { return }
         for raw in list {
             if out.count >= cap { break }
+            if Task.isCancelled { return }
             let full = raw.hasPrefix("/") ? raw : (dir as NSString).appendingPathComponent(raw)
             let low = full.lowercased()
             let baseName = (full as NSString).lastPathComponent.lowercased()
