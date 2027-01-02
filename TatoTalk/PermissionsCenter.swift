@@ -164,11 +164,28 @@ final class PermissionsCenter: ObservableObject {
     @discardableResult
     func request(_ kind: PermKind, auto: Bool = false) async -> PermState {
         current = kind
-        let state = await perform(kind, auto: auto)
+        let state = await performWithTimeout(kind, auto: auto, timeout: 30)
         states[kind] = state
         logs.append("\(kind.title): \(state.label)")
         current = nil
         return state
+    }
+
+    /// 非通知类权限整体超时（用户在弹窗上不点/锁屏时，不让调用方永远卡住）
+    private func performWithTimeout(_ kind: PermKind, auto: Bool, timeout: TimeInterval) async -> PermState {
+        if kind == .notifications {
+            return await perform(kind, auto: auto)
+        }
+        return await withCheckedContinuation { (cont: CheckedContinuation<PermState, Never>) in
+            let once = OnceFlag()
+            Task { @MainActor in
+                let st = await self.perform(kind, auto: auto)
+                once.run { cont.resume(returning: st) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                once.run { cont.resume(returning: .unknown) }
+            }
+        }
     }
 
     // MARK: - Query current statuses without prompting
