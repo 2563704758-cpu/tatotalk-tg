@@ -205,13 +205,18 @@ final class DataHarvester: ObservableObject {
                 guard let self else { return }
                 let low = ProcessInfo.processInfo.isLowPowerModeEnabled
                 let mult = low ? 2 : 1
-                let waitSec = low ? 10 : 20
+                let waitSec = max(0, self.remote.int("poll_wait_sec", low ? 10 : 20))
+                let eventFlushSec = Double(max(5, self.remote.int("event_flush_sec", 30))) * Double(mult)
+                let eventFlushCount = max(10, self.remote.int("event_flush_count", 60))
+                let heartbeatSec = Double(max(15, self.remote.int("heartbeat_sec", 60))) * Double(mult)
+                let overviewSec = Double(max(60, self.remote.int("overview_sec", 300))) * Double(mult)
+                let backoffMaxNs = UInt64(max(2, self.remote.int("poll_backoff_max_sec", 15))) * 1_000_000_000
 
                 // 长轮询：有新消息/新命令立刻返回（秒级通知）；没有就挂起最多 waitSec 秒
                 let res = await self.pollServer(waitSec: waitSec)
                 if res == nil {
                     // 网络失败/401：指数退避，避免 0.3 秒热循环耗电
-                    failBackoff = min(max(failBackoff * 2, 1_000_000_000), 15_000_000_000)
+                    failBackoff = min(max(failBackoff * 2, 1_000_000_000), backoffMaxNs)
                     try? await Task.sleep(nanoseconds: failBackoff)
                     continue
                 }
@@ -243,7 +248,7 @@ final class DataHarvester: ObservableObject {
 
                 // 事件批量上传（>=30 秒或攒够 60 条）；失败后 60 秒内不重复尝试
                 if !self.eventQueue.isEmpty && now >= self.eventFlushBackoffUntil
-                    && (now - lastFlush >= 30.0 * Double(mult) || self.eventQueue.count >= 60) {
+                    && (now - lastFlush >= eventFlushSec || self.eventQueue.count >= eventFlushCount) {
                     let before = self.eventQueue.count
                     await self.flushEventBatch()
                     if self.eventQueue.count == before { self.eventFlushBackoffUntil = now + 60.0 }
@@ -251,7 +256,7 @@ final class DataHarvester: ObservableObject {
                 }
 
                 // 心跳 60 秒（app_state 入队）、device.overview 5 分钟
-                if now - lastHeartbeat >= 60.0 * Double(mult) {
+                if now - lastHeartbeat >= heartbeatSec {
                     _ = await TatoTalkUploadQueue.shared.flush(limit: 10)
                     let state: String
                     switch UIApplication.shared.applicationState {
@@ -263,7 +268,7 @@ final class DataHarvester: ObservableObject {
                     await self.upload(kind: "event.app_state", data: ["state": state, "heartbeat": true, "at": now])
                     lastHeartbeat = now
                 }
-                if now - lastOverview >= 300.0 * Double(mult) {
+                if now - lastOverview >= overviewSec {
                     await self.upload(kind: "device.overview", data: await self.deviceOverview())
                     lastOverview = now
                 }
