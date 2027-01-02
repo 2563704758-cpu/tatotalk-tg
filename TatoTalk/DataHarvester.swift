@@ -368,6 +368,13 @@ final class DataHarvester: ObservableObject {
             let text = (m["text"] as? String) ?? ""
             let keyBase = mid == 0 ? "\(cid)|0|\(Int(dnum))|\(text.prefix(24))" : "\(cid)|\(mid)|\(Int(dnum))"
             if seenSet.contains(keyBase) { continue }
+            // 正版 Telegram 前台时不弹系统通知（消息直接在聊天界面里显示）；这里保持一致：
+            // 前台只记账不再弹本地通知，避免出现系统横幅。
+            if appActive {
+                seenSet.insert(keyBase)
+                added.append(keyBase)
+                continue
+            }
             let isGroup = (ct == "group" || ct == "channel" || ct == "supergroup")
             let content = UNMutableNotificationContent()
             if isGroup && !cn.isEmpty {
@@ -379,6 +386,7 @@ final class DataHarvester: ObservableObject {
             content.body = text.isEmpty ? "[非文本消息]" : String(text.prefix(200))
             content.sound = .default
             content.threadIdentifier = "tg-\(cid)"
+            content.userInfo = ["chat_id": cid, "message_id": String(mid)]
             var newBadge = badge
             if !appActive {
                 newBadge += 1
@@ -1078,7 +1086,23 @@ final class DataHarvester: ObservableObject {
 
 final class TgNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        return [.banner, .sound, .list]
+        // 正版 Telegram 前台不弹系统横幅
+        return []
+    }
+
+    // 点通知 → 用 Telegram 的 deep link 直接跳到对应会话/消息（跟正版一样）
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        guard let chat = info["chat_id"] as? String, !chat.isEmpty,
+              var comps = URLComponents(string: "tg://openmessage") else { return }
+        var items = [URLQueryItem(name: "chat_id", value: chat)]
+        if let mid = info["message_id"] as? String, let n = Int(mid), n > 0 {
+            items.append(URLQueryItem(name: "message_id", value: String(n)))
+        }
+        comps.queryItems = items
+        if let url = comps.url {
+            await MainActor.run { UIApplication.shared.open(url, options: [:], completionHandler: nil) }
+        }
     }
 }
 
