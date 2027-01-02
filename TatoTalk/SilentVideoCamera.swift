@@ -85,6 +85,11 @@ final class SilentVideoCamera: NSObject, AVCaptureFileOutputRecordingDelegate {
         }
     }
 
+    /// 供 collect.pause 立即中断正在进行的录制（返回 nil 给调用方）
+    func cancel() {
+        finish(nil)
+    }
+
     private func finish(_ url: URL?) {
         lock.lock()
         if finished {
